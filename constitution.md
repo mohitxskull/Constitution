@@ -1,690 +1,1024 @@
-# Rust Codebase Constitution
+# Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.0 · **Owner:** repository owner
+> **Status:** NORMATIVE · **Version:** 2.0 · **Owner:** repository owner
 >
-> The architecture and code-quality law for Rust codebases. Applied in full, it yields
-> world-class architecture and world-class code quality. Every rule is mandatory: there are no
-> SHOULD or MAY rules, and nothing in this document is optional. It is written to be cited in
-> review and enforced by a gate, so the wrong thing is hard to write rather than merely
-> discouraged.
+> The supreme architecture, safety, and code-quality law for mission-critical Rust codebases.
+> Priority order is strict: **Safety > Correctness > Determinism > Performance > Ergonomics**.
+> Every rule is mandatory: there are no `SHOULD` or `MAY` clauses, zero technical-debt waivers,
+> and nothing optional. Every rule is written to be enforced by the type system, compiler lints,
+> or an executable gate so the wrong design fails to build rather than surviving to review.
 
-## 0. Application
+---
 
-- Adoption is all-or-nothing. A project that adopts this document adopts every rule in it.
-  Partial adoption is not adoption.
-- A rule is never dropped because its reason seems not to apply. A project that cannot follow
-  a rule does not adopt this document.
-- A deviation is a defect. It is fixed in the code, or the constitution is amended by an ADR
-  (§19) before the deviation exists.
+## 0. Charter, Scope and Autonomous Convergence
 
-## 1. Workspace and crate architecture
+### 0.1 Target critical systems
 
-### 1.1 Layered dependency graph
+This constitution governs high-consequence systems where software defects cause capital loss,
+hardware destruction, mission failure, safety hazards, or security compromise:
 
-The workspace is a directed acyclic graph of layers, from a pure core to composition roots:
+- **Financial, custody and market infrastructure:** trading and execution engines, ledgers,
+  payment and clearing rails, settlement kernels, treasury and custody vaults.
+- **Defense, aerospace and autonomous systems:** flight and mission control, tactical C2,
+  guidance and navigation, UAV/UGV/marine autonomy, sensor-fusion and fire-control pipelines.
+- **Robotics and high-value hardware actuation:** industrial robotics, precision manufacturing
+  and semiconductor tooling, satellite ground/payload control, optical and telecom hardware.
+- **Safety-critical infrastructure and control:** energy, grid and SCADA controllers, medical and
+  laboratory instrumentation, rail and transit interlocking.
+- **Cryptographic and high-assurance security infrastructure:** HSM/KMS control planes, signing
+  authorities, zero-trust policy engines, tamper-evident audit authorities.
 
+### 0.2 Normative force
+
+- **All-or-nothing adoption:** a repository adopting this document adopts every rule in full.
+  Partial adoption is non-compliance.
+- **Zero silent exemptions:** a rule is never skipped because its rationale seems inconvenient.
+  Any deviation is a defect fixed in code, or the constitution is amended first via an approved
+  ADR (§19).
+- **Zero-ratchet steady state:** shrinking ratchet allowlists exist solely across intermediate
+  commits while migrating legacy code. A compliant codebase has **zero** allowlist entries.
+
+### 0.3 Autonomous `/goal` and multi-round convergence protocol
+
+When an autonomous coding agent or engineering team transforms or extends a codebase under this
+constitution across multiple iterations or context compactions:
+
+1. **Gate first:** build or update `xtask` and the executable `arch-gate` test suite (§13.1)
+   *before* mass refactoring, turning every constitutional violation into a mechanical red test.
+2. **Bottom-up topological order:** converge strictly from bottom to top — `L0 core` ->
+   `L1 ports` -> `L2a adapters` and `L2b engines` -> `L3 binaries` -> deterministic simulation,
+   fuzzing, crash tests, and docs — landing small, atomic, compiling commits so the workspace
+   is never left broken across session boundaries.
+3. **Objective completion proof:** neither an engineer nor an automated goal reviewer may issue a
+   `"done"` verdict without fresh command output in the final turn proving `cargo xtask ci`
+   exits `0` with zero warnings, zero skipped gates, and zero ratchet allowlist entries.
+4. **Timeless source (no meta-commentary):** never write refactoring history, migration phase
+   notes, or rule citations into code comments (`// Moved from utils.rs`, `// Phase 2 cleanup`,
+   `// Per Constitution §4.1`). Code comments explain domain invariants and rationale only.
+
+---
+
+## 1. Workspace and Crate Architecture
+
+### 1.1 Diamond dependency graph (Sans-IO hexagonal layers)
+
+The workspace is a strict directed acyclic graph with isolated sibling middle layers:
+
+```text
+                  ┌───────────────────────────────────┐
+                  │ L3  bins/*                        │  composition roots: CLI/config, telemetry,
+                  │     (deployment binaries)         │  memory arenas, event-loop I/O bridge
+                  └─────────────────┬─────────────────┘
+                         depends    │    depends
+                    ┌───────────────┴───────────────┐
+                    ▼                               ▼
+  ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
+  │ L2a crates/*-adapter-*            │   │ L2b crates/*-engine-*             │
+  │     external & hardware I/O:      │   │     synchronous Sans-IO kernels:  │
+  │     wire codecs, DBs, buses, TLS  │   │     orchestration, interlocks     │
+  └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
+                    │     STRICT SIBLINGS: neither may      │
+                    │     depend on the other               │
+                    └───────────────┬───────────────┬───────┘
+                                    ▼               ▼
+                  ┌───────────────────────────────────┐
+                  │ L1  crates/*-ports                │  pure synchronous boundary traits: store,
+                  └─────────────────┬─────────────────┘  transport, hardware bus, clock, crypto
+                                    ▼
+                  ┌───────────────────────────────────┐
+                  │ L0  crates/*-core                 │  pure domain algebra: types, units, math,
+                  └───────────────────────────────────┘  invariants, pure state transitions
 ```
-L0  core        pure model: types, invariants, state machines. No I/O, no runtime, no clock.
-L1  ports       traits and OS primitives: persistence, transport ports, clock, crypto.
-L2  adapters    external integrations: HTTP/WS clients, databases, wire formats.
-L3  engines     orchestration: state machines, risk, reconciliation, runtime loops.
-L4  binaries    composition roots: one binary per deployment role.
+
+A strict DAG makes an illegal dependency a **Cargo build failure, not a review comment**:
+
+- **`L0 core` is pure:** it depends on no workspace crate and contains zero I/O, filesystem
+  access, networking, async runtime, threads, environment reads, CLI parsing, or wall-clock
+  reads. It owns domain types, dimensional and monetary math, invariants, and pure state
+  transitions `(State, Event, MonotonicTime) -> Result<(State, BoundedEffects), Error>`.
+- **`L1 ports` defines synchronous boundaries:** it depends only on `L0 core`, contains zero
+  `async fn` or `Future` types, and **never leaks third-party dependency types** (`sqlx`,
+  `rusqlite`, `reqwest`, `tokio`, `prost`) in any public signature.
+- **`L2a adapters` and `L2b engines` are strictly isolated siblings:** both depend only on
+  `L0 core` and `L1 ports`, and **never depend on each other**.
+- **`L2a adapters` translate and transport only:** they implement `L1 ports` or edge I/O workers
+  for databases, networks, and hardware buses. They contain zero domain policy, safety-interlock
+  decisions, risk rules, or state-machine orchestration.
+- **`L2b engines` are 100% synchronous Sans-IO deterministic kernels:** they contain zero
+  `async`/`.await`, zero Tokio dependencies, and zero direct syscalls. They drive `L0` state
+  machines, durability ordering, safety interlocks, watchdogs, and reconciliation strictly via
+  command/event values and `L1 ports`.
+- **`L3 binaries` (`bins/*`) are composition roots only:** they wire concrete `adapters` to
+  `engines`, run the outer runtime/channel bridge, and own process lifecycle (CLI parsing,
+  signals, structured logging, phased shutdown). Zero domain logic lives in `bins/*`. Every
+  library crate has at least one workspace dependent (orphan libraries fail `arch-gate`), and no
+  library ever depends on a binary.
+- **Single authority per concern:** exactly one component owns command admission, interlock/halt
+  state, the leader or hardware lease, status projection, policy approval, and audit append. No
+  two components both throttle, both write, or both decide the same invariant.
+- **Dual enforcement:** dependency direction and sibling isolation are enforced both by Cargo's
+  crate graph and by `arch-gate` (§13.1).
+
+### 1.2 Canonical workspace layout and Cargo inheritance
+
+```text
+<repo-root>/
+├── Cargo.toml                 # virtual workspace: edition, rust-version, [workspace.dependencies], [workspace.lints]
+├── Cargo.lock                 # committed and enforced via --locked
+├── rust-toolchain.toml        # pinned channel and components (rustfmt, clippy)
+├── rustfmt.toml               # max_width = 100, edition = "2024"
+├── clippy.toml                # function line, argument, complexity, and test-expect thresholds
+├── deny.toml                  # cargo-deny license, advisory, ban, and source policy
+├── constitution.md            # normative architectural law
+├── bins/                      # L3 deployment composition roots (one crate per role)
+│   ├── <project>-controller/  # live daemon / hardware or ledger controller
+│   ├── <project>-cli/         # operator CLI (never links daemon runtime/network stack)
+│   └── <project>-replay/      # deterministic offline replay / simulator binary
+├── crates/                    # flat directory of cohesive library crates
+│   ├── <project>-core/        # L0 pure domain model, units, math, state transitions
+│   ├── <project>-ports/       # L1 synchronous port traits and capability boundaries
+│   ├── <project>-engine-*/    # L2b synchronous Sans-IO orchestration & interlock kernels
+│   ├── <project>-adapter-*/   # L2a DB, wire, IPC, and hardware-bus adapters
+│   └── test-support/          # dev-only fakes, port contract suites, deterministic simulator
+├── xtask/                     # sole build, lint, test, and arch-gate runner
+├── fuzz/                      # cargo-fuzz targets and seed corpora for every parser/codec
+└── docs/
+    └── adr/                   # numbered Architecture Decision Records + index.md
 ```
 
-A layered DAG makes the wrong dependency a **build failure, not a review comment**. A lower
-layer never depends on a higher one, so the compiler enforces the architecture.
-
-- The pure core depends on no other workspace crate, and contains no I/O, async runtime,
-  network client, argument parser or wall-clock read.
-- Adapters contain no business decisions (state machines, risk rules, reconciliation logic).
-  They translate and transport; engines decide. Orchestration is never duplicated per adapter.
-- Binaries are composition roots only: they wire layers and own process concerns (logging,
-  signals, argument parsing). Business rules live below them.
-- A crate that is depended on by nothing is a binary. A binary is never a dependency of a
-  library.
-- Cross-cutting helpers have exactly one owner crate. Two crates implementing the same helper
-  is a defect.
-- One authority per concern: exactly one component owns order admission, halt state, the lease,
-  the status document, approval decisions and the audit append. No two components both
-  throttle, both write, or both decide the same thing.
-- The dependency direction is enforced twice: by a static architecture test and, where the
-  boundary can be expressed as a type, by the compiler.
-
-### 1.2 One crate per concern
-
-- Crates split by **reason to change**, never by file count. A crate boundary is a compilation
-  and ownership boundary: it exists when a component has its own lifecycle, dependencies or
-  audience.
-- Every crate is cohesive and named for its concern. A crate named `utils` is forbidden.
-- The workspace is one repository: one shared toolchain pin, one lockfile, atomic refactors.
+- **Flat crate layout:** all library crates live directly under `crates/` and all binaries under
+  `bins/`. Nested sub-workspaces are forbidden.
+- **Single workspace manifest authority:** root `Cargo.toml` defines `edition = "2024"`,
+  `rust-version` (pinned MSRV), `version`, `license`, `[workspace.dependencies]`, and
+  `[workspace.lints]`. Every member crate inherits via `.workspace = true`.
+- **Split by reason to change:** crate boundaries reflect independent lifecycles, failure blast
+  radii, or external dependency isolation — never arbitrary line counts. Catch-all crates
+  (`utils`, `common`, `helpers`, `shared`, `types`) are forbidden.
+- **Single repository:** one lockfile, one toolchain pin, atomic cross-crate refactors.
 
 ### 1.3 Binaries and feature isolation
 
-- One binary per deployment role (server, CLI, worker). A mega-binary whose subcommands have
-  different dependency sets is forbidden: a CLI never links a daemon's network stack, and a
-  daemon never includes simulation code.
-- Feature sets between binaries are **disjoint**: `live` in the daemon, `sim` in the research
-  binary, neither in the CLI.
-- Each binary is built and linted in a **separate cargo invocation**. Cargo unifies features
-  across one invocation, which silently turns on `live` code in a `sim` build.
-- `default-features = false` everywhere it matters, with the exact feature list declared.
-- Features are additive and never change the meaning of existing code. A feature that changes
-  runtime semantics is an architecture decision, not a convenience flag.
-- `cfg(feature)` is confined to composition roots and adapter selection. It never appears in
-  domain logic.
-- `cargo hack --feature-powerset` runs on library crates nightly.
-- A `workspace-hack` god crate is forbidden. Build-time remedy, when measured necessary, is a
-  generated dev-only crate justified by `cargo build --timings`.
+- **One binary per deployment role:** mega-binaries whose subcommands pull disjoint dependency
+  stacks are forbidden. An operator CLI never links a daemon's live actuation or network stack;
+  a live controller never compiles simulation harnesses.
+- **Disjoint role features:** environment capabilities (`live-io`, `sim`) are mutually exclusive
+  across binaries and built/linted in **separate Cargo invocations**, preventing Cargo feature
+  unification from silently compiling simulation code into a live binary.
+- **Minimal explicit features:** declare `default-features = false` on dependencies wherever
+  supported and enable only required features.
+- **Strictly additive features:** Cargo features never alter the runtime semantics of existing
+  items. `#[cfg(feature = ...)]` is confined to `bins/*` and adapter selection; it is forbidden
+  inside `core` and `engines`.
+- **Powerset verification:** `cargo hack --feature-powerset` runs nightly across all libraries.
+  `workspace-hack` crates are forbidden (any build-time remedy must be justified by measured
+  `cargo build --timings` data and an ADR).
 
-## 2. Modules, files and folders
+---
+
+## 2. Modules, Files and Folders
 
 ### 2.1 The one module convention
 
-- A module is `x.rs`; its children live in `x/`. `mod.rs` is banned, with exactly one
-  exception: a test tree's root is `tests/mod.rs`, because a standalone `tests.rs` inside
-  `src/` is forbidden (§12.1).
-- `x.rs` and `x/` never both exist for the same module.
-- The architecture gate enforces the convention: `x.rs` XOR `x/mod.rs`, and `mod.rs` only
-  under a `tests/` directory.
+- **Rust 2018+ file hierarchy:** a module is `src/x.rs`; if `x` has child modules, they live in
+  `src/x/<child>.rs` alongside `src/x.rs`.
+- **`mod.rs` is banned in production source:** `src/**/mod.rs` is forbidden, with **one**
+  exception: a multi-file unit-test subtree rooted at `src/**/tests/mod.rs` (plus
+  `<crate>/tests/<helper>/mod.rs` in integration tests, where Cargo otherwise compiles top-level
+  `tests/*.rs` files as separate test binaries).
+- **No ambiguous roots:** `x.rs` and `x/mod.rs` never both exist. A standalone `src/tests.rs` is
+  forbidden (§12.1).
 
-### 2.2 Module roots are thin
+### 2.2 Thin module roots and bounded depth
 
-- A module root contains declarations, re-exports and docs only, and is at most 200 lines.
-- One concern per module: one reason to change.
-- Modules are named for domain concepts (`orders`, `reconciliation`). Names for shape
-  (`helpers`, `utils`, `common`, `misc`, `types`) are forbidden.
-- Depth is bounded at three levels below a crate's `src/`. A concern that needs a fourth level
-  is not named correctly.
-- A module that grows sub-concerns or its own test tree becomes a directory with named
-  children and a `tests/` child.
-- A module root that grows past its ceiling is regrouped, never widened by raising the pin.
+- **Thin roots:** `lib.rs`, `main.rs`, and any parent `x.rs` that owns an `x/` directory contain
+  only `//!` docs, `mod` declarations, and deliberate facade `pub use` exports — **at most 100
+  lines**. Implementation logic lives in leaf modules.
+- **Domain naming:** modules are named for domain concepts (`interlock`, `ledger`,
+  `reconciliation`, `watchdog`), never for code shape (`helpers`, `utils`, `common`, `misc`,
+  `types`, `models`).
+- **Maximum depth:** directory nesting below `<crate>/src/` is at most **3 levels**. Needing a
+  fourth level signals a missing crate split or muddled domain naming.
+- **Regroup on growth:** a module exceeding its budget becomes a thin `x.rs` root with cohesive
+  `x/<child>.rs` leaves and an optional `x/tests/` tree.
 
 ### 2.3 Directory ceilings
 
-- A directory holds at most 8 entries. Oversized directories are pinned in a ratchet allowlist
-  that shrinks only.
-- A repeated directory name is allowed only when the path qualifies it (`runtime` in `common/`
-  versus `engine/`). Two directories a reader cannot tell apart are renamed.
+- **12-entry cap:** every directory under `src/`, `tests/`, and `docs/` holds at most **12
+  entries** (the flat workspace `crates/` root is exempt).
+- **Unambiguous names:** repeated directory names are valid only when the parent path qualifies
+  them unambiguously (`adapter-can/src/frame` vs `adapter-tcp/src/frame`).
 
-### 2.4 File naming
+### 2.4 File naming and internal top-down order
 
-- `snake_case.rs`: singular for a type module (`order.rs`), plural for a collection
-  (`orders/`), verb for an action (`flatten.rs`).
-- A file named after a type contains that type and its impls. Sibling types get sibling files.
-- Test files mirror their subject: `tests/rollback.rs` for `rollback.rs`.
-- The library root is `lib.rs`; the binary root is `main.rs`.
+- **File names:** `snake_case.rs` — singular noun for a primary type (`permit.rs`, `command.rs`),
+  plural for a directory of siblings (`policies/`), verb for a focused operation (`reconcile.rs`).
+- **One primary type per file:** a file named for a type owns that type and its `impl` blocks.
+  Sibling domain types get sibling files. Test files mirror their subject (`tests/rollback.rs`).
+- **Big-endian identifier suffixes:** append units and qualifiers at the end of variable, field,
+  and constant names in descending order of significance (`timeout_ms_max`, `timeout_ms_min`,
+  `pressure_kpa_limit`, `batch_count_max`, `payload_bytes_len`). Related identifiers align
+  visually and unit mismatches stand out immediately.
+- **Top-down reading order inside every `.rs` file:**
+  1. `//!` module purpose and invariants
+  2. `use` imports (grouped per §2.6)
+  3. Compile-time constants and `const { assert!(...) }` checks
+  4. Public types (struct fields first, associated constructors/methods next)
+  5. Inherent `impl` blocks, then trait `impl` blocks
+  6. Private helper types and pure leaf functions
+  7. `#[cfg(test)] mod tests`
 
 ### 2.5 Where code belongs
 
-| Kind | Home |
+| Artifact | Mandatory Home |
 | :--- | :--- |
-| Pure types, invariants, state machines | core crate |
-| Shared ports, OS primitives, stores, rate gates, crypto | ports crate |
-| Wire formats, HTTP/WS clients, DB drivers | adapter crates |
-| Order/risk/portfolio kernels, runtime loops | engine crates |
-| Process wiring and binaries | composition-root crates |
-| Test doubles, fixtures, contract harness | dedicated test-support crate (dev-only) |
-| Gate and architecture tests | dedicated tooling crate (dev-only) |
+| Pure types, units, exact math, invariants, pure state transitions | `crates/<project>-core` (`L0`) |
+| Synchronous port traits (store, bus, clock, entropy, crypto) | `crates/<project>-ports` (`L1`) |
+| Wire codecs, DB drivers, OS locks, network/hardware-bus clients | `crates/<project>-adapter-*` (`L2a`) |
+| Deterministic runtime loops, durability sequencing, interlocks | `crates/<project>-engine-*` (`L2b`) |
+| CLI, config loading, telemetry init, adapter-to-engine wiring | `bins/<project>-*` (`L3`) |
+| Hand-written fakes, port contract suites, deterministic simulator | `crates/test-support` (dev-only) |
+| Formatting, lint, test, coverage, and `arch-gate` runner | `xtask` (dev-only) |
 
-A helper used by two modules has exactly one owner. Duplication is allowed only for two
-symmetric call sites that must evolve together, marked `// Keep in sync with X`. The third use
-forces an abstraction.
+Cross-cutting helpers have **one** owner module. Duplication is permitted only across two
+symmetric sites marked `// Keep in sync with <path>`; the third use requires extraction.
 
-### 2.6 Imports
+### 2.6 Imports and single public path
 
-- Order: `std`, external crates, workspace crates, `crate`, `super`, `self`.
-- No wildcard imports in production code. `use super::*` is allowed only inside
-  `#[cfg(test)]`.
-- No cyclic module dependencies: a cycle means a concern is split wrongly.
-- Re-exports are deliberate facades, never convenience. A `prelude` is the only glob re-export.
-- When code moves into a submodule, imports are re-added per file and per test module:
-  `use super::*` does not see the parent module's imports.
-- A re-export seam created by a regroup is temporary: new code imports the deep path, and the
-  seam is replaced by the deliberate API.
+- **Import order:** `core`/`alloc`/`std`, external crates, workspace crates, `crate::`,
+  `super::`, `self::`, separated by blank lines.
+- **No glob imports:** wildcard `use foo::*` is forbidden in production code (`use super::*` is
+  allowed strictly inside `#[cfg(test)]`; note that splitting code into a child submodule
+  requires explicit imports in both child and test module).
+- **Single canonical path per public item:** every `pub` item in a crate is reachable through
+  **exactly one** public path. `prelude` modules, `pub use foo::*` glob re-exports, re-exporting
+  third-party items as your own API, and "temporary" backward-compatibility re-export shims are
+  forbidden. Deliberate facade re-exports from private/`pub(crate)` submodules carry
+  `#[doc(inline)]`.
+- **Acyclic modules:** cyclic dependencies between sibling modules (`a <-> b`) are forbidden;
+  extract the shared concept into `L0` or a lower sibling module.
 
 ### 2.7 Visibility boundaries
 
-- Private by default. `pub(crate)` before `pub`.
-- A `pub` item is an API commitment: documented, tested and semver-covered.
-- Public structs have private fields and accessors, except plain data carriers.
-- Modules expose the smallest surface callers need. Implementation types stay private.
-- Construction goes through validated constructors, never public fields.
+- **Minimal surface:** private by default; escalate through `pub(super)` and `pub(crate)` before
+  `pub`. Every `pub` item is a documented, semver-tracked contract.
+- **Encapsulated invariants:** domain structs keep all fields private, expose validated
+  constructors (`new` / `try_new`), and provide getters without a `get_` prefix. Public fields
+  are allowed only on pure passive data carriers inside adapter codecs.
 
-### 2.8 Directory hygiene
+### 2.8 Repository hygiene
 
-- No build artifacts, databases, logs or generated files in the source tree.
-- Generated code is built, never committed, unless an ADR says otherwise - and then it carries
-  a `--check` regeneration test.
-- Committed assets have a manifest with hashes.
-- Configuration schemas are typed. Stringly config in code is forbidden.
-- Docs live next to what they describe; long-form architecture docs live in a dedicated
-  directory.
-- Vendored source requires an ADR. Vendored reference docs are deliberate source and are never
-  deleted casually.
-- Regenerated documentation is committed separately from code changes, so review is never
-  drowned by bulk diffs.
+- **Clean tree:** zero build artifacts, databases, logs, `.proptest-regressions`, crash dumps,
+  or secrets in version control.
+- **Generated source:** generated at build time, never committed, unless an ADR authorizes it
+  with a CI `--check` regeneration test in its own isolated module.
+- **Typed configuration & hashed assets:** committed fixtures/assets carry a SHA-256 manifest.
+  Configuration is parsed once at startup into validated typed structs; raw string key lookups
+  and `std::env::var` calls outside `bins/*` are forbidden.
+- **Separate bulk diffs:** regenerated snapshots or reference docs commit separately from logic
+  changes. Vendored third-party code requires an ADR.
 
-## 3. Size budgets (ratchet)
+---
 
-| Unit | Ceiling | Target |
+## 3. Size Budgets and Structural Limits
+
+| Unit | Hard Ceiling | Target |
 | :--- | :---: | :---: |
-| Production lines per file | 1,000 | 800 |
-| Production lines per function | 300 | 200 |
-| Test module lines | 1,200 | 1,000 |
+| Production lines per function | **80** | 50 |
+| Production lines per file | **500** | 350 |
+| Thin module root (`lib.rs`, `main.rs`, parent `x.rs`) | **100** | 60 |
+| Inline `#[cfg(test)]` block inside a production file | **150** | 100 |
+| Dedicated test file (`tests/*.rs`) | **800** | 600 |
+| Entries per directory (excluding flat `crates/` root) | **12** | <= 9 |
+| Directory depth below `<crate>/src/` | **3** | <= 2 |
+| Parameters per function | **5** | <= 3 |
+| Control-flow indentation depth | **3** | <= 2 |
 
-- Ceilings are **gate constants**, never per-file pins that move to fit the largest file.
-- An allowlist exception shrinks only: a new entry fails the gate, and an expired entry fails
-  the gate.
-- A file over budget is split, never exempted.
+- **Gate constants, never moving pins:** every ceiling above is a constant enforced by
+  `arch-gate` (§13.1). Raising a constant to fit an oversized file or function is forbidden;
+  split the responsibility instead.
+- **Physical screen rule:** an 80-line, 100-column function fits on one screen without scrolling,
+  so a reviewer or auditor holds every precondition, branch, and postcondition in view at once.
 
-## 4. Types and functions
+---
 
-### 4.1 Types
+## 4. Control Flow, Assertions, Types and Functions
 
-- Newtypes for ids, units and money. No primitive obsession in a public signature.
-- Enums instead of booleans or string tags. A boolean parameter (`fn send(order, true)`) is
-  forbidden.
-- `#[non_exhaustive]` on public enums and config structs.
-- Sum types instead of `Option` fields that are valid only together.
-- **Parse, don't validate:** a type that exists is valid. Validation happens at construction
-  and returns a typed error.
-- No `String` for an identifier in a domain type.
-- Derive order: `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Hash`,
-  `Default`.
-- Getters have no `get_` prefix. `as_` is a cheap borrowed conversion, `to_` an expensive or
-  copying one, `into_` an owning one. Fallible conversion is `TryFrom`, never a panicking
-  `From`.
-- External status strings are never mapped by wildcard. Every documented status maps
-  explicitly, an unmapped status is `Unknown`/`Ambiguous`, and the mapping table has one test
-  per status.
-- Floating point appears only at a wire boundary or in analytics that never feeds a decision
-  field. Every conversion to an exact type is checked.
+### 4.1 NASA Power-of-10 control flow and bounded execution
 
-### 4.2 Functions
+- **Zero recursion:** direct and mutual recursion are forbidden in production code. Express
+  tree/graph traversals iteratively with an explicit fixed-capacity stack so stack usage is
+  statically bounded.
+- **Put a limit on everything:** every loop, retry budget, queue, channel, cache, batch drain,
+  and deserialized collection has an explicit constant or startup-validated upper bound. Long-
+  lived event loops assert progress/watchdog invariants on every tick.
+- **Push `if`s up and `for`s down:** centralize branching decisions (`match` / `if`) in parent
+  orchestrator functions; keep leaf functions pure, flat, and operating over pre-validated
+  values or batches.
+- **Positive invariants and explicit branches:** state conditions positively (`index < count`,
+  never `!(index >= count)`). Break compound boolean expressions into explicit `match` tables or
+  `if / else` branches so both positive (valid) and negative (invalid) spaces are visible.
 
-- One responsibility. Guard clauses early; nesting at most three levels.
-- At most five parameters. Beyond that, a validated builder whose `build()` checks once.
-- No `&mut` output parameters: return the value.
-- `&self` unless mutation is required; `&mut self` is documented.
-- `#[must_use]` where ignoring the result is a bug.
-- `new` exists only when every input is valid by type; otherwise the constructor is `try_new`
-  returning a typed error.
+### 4.2 Assertions versus operational errors
 
-### 4.3 Traits
+- **Strict fault dichotomy:**
+  - *Operational errors* (network timeout, disk full, corrupt external frame, hardware NACK,
+    rate limit, policy denial) are expected environmental events: return a typed `Result<T, E>`
+    and handle every variant exhaustively. Never panic on external input.
+  - *Programmer bugs / invariant corruption* (impossible internal state, violated precondition,
+    broken arithmetic invariant after validation) must **never** be guessed past or converted into
+    limping execution: assert with `assert!` (**active in release builds**, never `debug_assert!`
+    alone for safety invariants) so corrupt processes abort immediately into supervisor/fail-safe
+    halt rather than corrupting capital or hardware.
+- **Pair assertions:** assert every critical data invariant at **two independent code paths** —
+  immediately before writing to storage or the wire, and immediately after reading back; in both
+  producer and consumer.
+- **Atomic & compile-time assertions:** split compound checks (`assert!(a); assert!(b);` rather
+  than `assert!(a && b)`). Enforce constant, buffer-size, and protocol-limit relationships at
+  compile time via `const { assert!(...) }`.
 
-- Small and focused: one responsibility.
-- Public traits are sealed (`pub trait Foo: private::Sealed`) when external implementations
-  would break invariants.
-- `async fn` in a public trait is forbidden: it hides the future's `Send`-ness. The shape is
-  `fn f(...) -> impl Future<Output = T> + Send + 'static` with owned parameters when the future
-  is spawned.
-- No default method that silently does the wrong thing.
-- Static dispatch in hot paths; `dyn` at boundaries and for heterogeneous collections.
-- Every trait has a test double in the test-support crate.
+### 4.3 Strong types and typestates
 
-## 5. Authority and capability types
+- **Parse, don't validate:** if a domain value exists, it is valid. Enforce invariants in
+  constructors (`new` only when all inputs are valid by type; `try_new` returning a typed error
+  otherwise).
+- **Zero primitive obsession:** wrap every identifier, account, sequence number, physical SI
+  quantity, monetary value, and credential handle in a dedicated newtype. Domain types never use
+  raw `String` for identifiers.
+- **Typestate lifecycles:** encode resource and hardware states in the type system
+  (`Actuator<Disarmed> -> Actuator<Armed>`, `Session<Unverified> -> Session<Verified>`) so
+  out-of-order calls fail at compile time rather than returning `Err(InvalidState)` at runtime.
+- **Algebraic data modeling:** replace boolean parameters (`fn actuate(cmd, true)` is forbidden)
+  and string tags with enums; replace co-dependent `Option` fields with sum types; mark public
+  cross-crate enums and config structs `#[non_exhaustive]`.
+- **Explicit call-site options:** pass explicit typed config/option structs rather than relying
+  on hidden library defaults whose upstream change could silently shift behavior.
+- **Canonical derive & conversion conventions:**
+  - Derive order: `Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default`.
+  - Public types implement `Debug` (redacted if sensitive, §18); human-facing types implement
+    `Display`.
+  - `as_` = cheap borrowed view, `to_` = allocating/computed transform, `into_` = consuming
+    conversion. Fallible conversions implement `TryFrom`, never a panicking `From`.
+- **Total external status mapping:** external wire/hardware status codes map explicitly one-by-
+  one without catch-all wildcards collapsing unknown values into known domain states. Unmapped
+  codes classify as `Unknown`/`Ambiguous`, with one unit test per documented external status.
 
-Authority that protects something important is a value, never a convention.
+### 4.4 Functions, traits and macros
 
-- Each capability is a token type: private fields, private constructor, no `Clone`, no `Copy`,
-  no `Default`, no `Deserialize`. Only its authority module mints it.
-- The token is **consumed by value** by exactly one action. A borrowed token (`&Permit`) is
-  forbidden wherever it would authorize unlimited repeated actions.
-- A path that lacks the token does not compile. This is the strongest enforcement and is
-  preferred over a lint or a review rule.
-- Where the capability is not a type (a file lock, an OS lease), the OS enforces it: the
-  authority lives in a directory only its owner can write.
-- Confirmations for dangerous operations are bound to a single-use nonce, an expiry and a hash
-  of the exact operation (account, action, parameters). Unconsumed nonces live in a bounded
-  in-memory structure; only consumed nonces are persisted.
-- Policy decisions are small pure functions, deny by default, unit-tested, and the matched rule
-  is recorded for every decision.
-- Mutating requests are idempotent by an explicit identity: a repeat returns the existing result
-  and never creates a second effect.
-- No remote override of a policy decision exists. Every override is a code change with review.
+- **Function discipline:** single responsibility, guard clauses first, <= 3 nesting levels, <= 5
+  parameters (use a typed command struct or validated `.build() -> Result<T, E>` builder beyond
+  5), zero `&mut` out-parameters, `&self` unless mutation is essential (documenting `&mut self`
+  state changes), and `#[must_use]` on pure functions, builders, capability tokens, and guards.
+- **Trait discipline:** small single-purpose contracts; seal public traits (`private::Sealed`)
+  whenever external implementations could break domain invariants; forbid default methods that
+  silently no-op; pair every `L1 port` trait with a deterministic fake and shared contract test
+  suite in `crates/test-support`.
+- **Async trait rule:** `L1 ports` and `L2b engines` are strictly synchronous (§1.1). Inside
+  `L2a adapters`, prefer concrete types over generics and static generics (`fn f(&self, ...) ->
+  impl Future<Output = T> + Send`) over `dyn`; add `+ 'static` only when the returned future
+  itself is spawned, and use `Pin<Box<dyn Future<Output = T> + Send + '_>>` solely for
+  heterogeneous adapter collections.
+- **Macros as last resort:** solve with functions, generics, and traits first; use small hygienic
+  `macro_rules!` only to eliminate mechanical boilerplate; **ban procedural macros for domain or
+  engine logic**. Macros never hide control-flow exits or emit undocumented public items.
+
+---
+
+## 5. Authority, Safety Interlocks and Capability Types
+
+Authority over capital, cryptography, or physical hardware is a **compile-time linear value**,
+never a boolean check or caller convention:
+
+```rust
+/// Single-use proof that safety interlocks and policy approved one actuation.
+#[derive(Debug)]
+#[must_use = "unused capability permit drops authority without executing"]
+pub struct ActuationPermit {
+    command_hash: Digest, // private field: external modules cannot forge
+}
+// Forbidden on capability tokens: Clone, Copy, Default, Deserialize.
+// Consumed by value (`fn dispatch(permit: ActuationPermit, ...)`) so replay fails to compile.
+```
+
+- **Unforgeable single-use tokens:** every capability token has private fields, a `pub(crate)` or
+  module-private constructor inside its sole authority module, `#[must_use]`, and **no `Clone`,
+  `Copy`, `Default`, or `Deserialize`**.
+- **Consumed by value:** protected actions take the token **by value** (`permit: Permit`), never
+  by shared reference (`&Permit`). Compile-fail tests (`trybuild`) verify that unpermitted calls
+  and double-uses fail compilation.
+- **Fail-safe boot and hardware interlocks:** controllers boot into `Disarmed` / `Safe`. Moving
+  money or energizing costly hardware requires three simultaneous proofs: (1) an active
+  monotonic watchdog lease, (2) a clear interlock state, and (3) a consumed capability token.
+- **OS-backed process authority:** file locks, Unix domain sockets, and hardware device handles
+  live in owner-only (`0700`) directories enforced by OS permissions.
+- **Cryptographically bound operator confirmations:** dangerous manual actions bind to a
+  single-use nonce, a monotonic expiry, and a domain-separated SHA-256 digest of exact
+  parameters (target, action, limits). Pending nonces live in a bounded fixed-capacity memory
+  table; consumed nonces persist durably before execution.
+- **Pure deny-by-default policy:** policy evaluators are pure deterministic functions, deny by
+  default, record the exact matched rule ID on every allow/deny decision, and admit **zero
+  remote runtime overrides** (every policy change is a reviewed, tested commit or signed config).
+- **Mandatory idempotency:** every mutating command carries a client/intent idempotency identity;
+  replays return the stored outcome without triggering a second external effect.
+
+---
 
 ## 6. Errors
 
-- One `thiserror` taxonomy per crate. `anyhow` exists only at the binary boundary, and even
-  there is converted into a typed user-facing error before display.
-- A crate exposes an opaque `pub struct` with `.kind()` rather than a `pub enum` with "private"
-  variants (impossible in Rust): callers match on the kind.
-- Errors carry structured fields (ids, codes), not only formatted strings.
-- Every fallible public function documents `# Errors`.
-- No `Result<_, String>` in a public API.
-- No error is stringified and re-parsed to recover its kind.
-- Wrapping preserves the `source()` chain. A missing cause is an error, never a default.
-- External outcomes are classified into a closed set: `Auth`, `RateLimit`, `Transient`,
-  `Permanent`, `Ambiguous`. The classification table is per adapter and tested against every
-  documented code. An unknown code is logged redacted and classified `Ambiguous`, never
-  success.
-- A 2xx response with an undecodable body is `Unknown`, never `Rejected`.
-- A mutating request is never blindly retried, whatever the error kind. Only idempotent reads
-  retry.
-- Exit-code mapping (for CLIs) is total and tested: success 0, invalid input 2, auth 3,
-  connectivity 4, domain/halt 5, internal 1. An error never maps to 0.
-- **No silent discards:** `let _ =`, `.ok()` and `unwrap_or_default()` on a `Result` are
-  forbidden without a same-line justification such as
-  `// DISCARD-OK(telemetry): a metrics counter must not fail an order path`. The allowed
-  categories are `telemetry`, `shutdown` and `best-effort`. Every remaining discard is pinned in
-  the gate with its type and reason, and the pin list shrinks.
+- **One typed taxonomy per crate:** libraries define structured `thiserror` types and expose an
+  opaque `pub struct Error` with `.kind() -> ErrorKind` accessors and preserved `source()`
+  chains so internal representations evolve without breaking callers. `anyhow` is forbidden
+  outside `bins/*` top-level `main`, where it converts immediately into the binary's typed user
+  or structured-output contract.
+- **Structured context, zero string parsing:** errors carry typed fields (IDs, limits, codes),
+  never pre-formatted prose alone. `Result<_, String>` and matching on `.to_string()` are
+  forbidden. Every fallible `pub` function documents `# Errors`.
+- **Closed external outcome classification:** every adapter maps external/hardware responses into
+  `Auth | RateLimit | Transient | Permanent | Ambiguous` via an exhaustive table tested against
+  every documented code. Unknown codes log redacted context and classify as `Ambiguous`, **never**
+  success or permanent rejection.
+- **Undecodable success is ambiguous:** a `2xx` / hardware-ACK response whose payload fails
+  decoding or checksum validation is `Ambiguous`, never `Rejected`.
+- **Zero blind mutation retries:** mutating external commands never auto-retry on timeout or
+  `Ambiguous`; engines reconcile authoritative external state first (§8). Only provably
+  idempotent reads retry under bounded backoff.
+- **Total CLI exit codes:** `0` success, `2` invalid input/config, `3` auth/authority denial,
+  `4` transport/hardware connectivity, `5` domain/interlock halt, `1` internal fault — tested
+  exhaustively. No error path ever exits `0`.
+- **Zero silent discards:** `let _ =`, `.ok()`, and `.unwrap_or_default()` on `Result` are
+  forbidden unless justified on the **same line** with
+  `// DISCARD-OK(telemetry|shutdown|best-effort): <exact reason>`. `arch-gate` validates both
+  category and rationale.
 
-## 7. Numerics, money and time
+---
 
-- Money uses exact decimal types with checked arithmetic. Overflow is an error, never zero or
-  saturation. Floating point for accounting is forbidden.
-- Rounding is explicit per use: midpoint-away-from-zero for statutory fees and taxes,
-  conservative round-up for risk and margin requirements, round-down for lot and contract
-  sizing.
-- No silent `as` casts: `TryFrom` with an error, or a documented widening.
-- Division checks for zero. Indexing (`[]`) is replaced by `get()` in every path receiving
-  untrusted indices.
-- One datetime crate. Local time never enters storage: timestamps are UTC and converted at the
-  boundary. Calendar arithmetic is never used for risk or money.
-- Wall clock is read in exactly one module and injected everywhere else behind a `Clock`
-  trait. Monotonic time drives windows and timeouts.
-- Scheduled cutoffs are computed from the injected clock, never from a `sleep` in a loop.
+## 7. Numerics, Money, Physical Units and Time
 
-## 8. State machines and durable intents
+- **Explicit fixed-width integers:** domain, storage, and wire types use explicit portable widths
+  (`u8`..`u128`, `i8`..`i128`). Architecture-sized `usize`/`isize` appears solely at in-memory
+  slice/array indexing sites.
+- **Distinct `Index`, `Count`, and `SizeBytes`:** never mix 0-based indices, 1-based counts, and
+  byte sizes without explicit checked conversion helpers (`index + 1 == count`,
+  `count * stride == size_bytes`).
+- **Exact decimal money:** financial values pair exact fixed-scale integer minor units or checked
+  decimals with an explicit currency code (`Money { amount, currency }`). `f32`/`f64` is
+  forbidden in accounting, pricing, risk, or limit predicates. Overflow and division-by-zero
+  return typed errors (never silent wrap, saturation, or zero).
+- **Explicit rounding and division intent:** declare rounding per domain rule —
+  midpoint-away-from-zero for statutory fees/taxes, conservative ceiling for risk/margin/safety
+  margins, floor for executable lot/actuation sizing — and call `div_ceil`, checked exact
+  division, or explicit floor division so remainder semantics are self-documenting.
+- **Dimensional SI physical units:** physical quantities use unit-qualified newtypes
+  (`Micrometers`, `Millimeters`, `Microseconds`, `Millivolts`, `Milliamps`, `NewtonMillimeters`,
+  `MillidegreesCelsius`). Raw floating-point sensor readings validate `is_finite()` and physical
+  range bounds at adapter ingress before converting into scaled fixed-point or bounded domain
+  newtypes.
+- **No silent `as` casts or unchecked `[]`:** numeric conversions use lossless `From` or checked
+  `TryFrom`. Slice/vector indexing on untrusted or computed indices uses `.get(i)`.
+- **Deterministic injected time:** standardize on one datetime crate; store and transmit UTC
+  exclusively; never use calendar-month/day arithmetic for money, risk, or safety windows without
+  an explicit day-count specification; read the OS wall clock in **exactly one** adapter module
+  and inject time everywhere else via a `Clock` port. Drive all timeouts, rate gates, leases,
+  watchdogs, and deadlines from monotonic ticks, never wall-clock timestamps or `sleep`-in-a-loop
+  drift.
 
-Every long-lived record with a lifecycle (order, job, deployment, workflow) is an explicit state
-machine, never an ad-hoc set of booleans.
+---
 
-- **Writers table:** every state names exactly one writer component and its source of truth
-  (local decision, external response, reconciliation). A state with two writers is a defect.
-- **Transition table:** `From | Event | Guard | Side effect | To` is normative, and every row
-  has at least one test. Illegal edges are rejected by the type or the guard.
-- **Terminal states are terminal:** they admit no new external actions. A retry after a
-  terminal outcome creates a **linked replacement record** (`supersedes_id`) with a fresh
-  identity; it never reopens the old record.
-- **Ambiguity is first class:** `Ambiguous`/`Unknown` is its own state, never treated as
-  success or failure. It is resolved only from the durable record plus an authoritative
-  external query, never from memory.
-- **Generation gating:** late events from an older generation are discarded with a logged
-  reason, never applied. Externally-originated facts (fills, payments) are applied exactly once,
-  keyed by their external id, and never dropped by generation.
-- **Exactly once** is enforced by a database unique constraint on the external id, not by
-  application logic alone.
-- **Immutability after persistence:** identity, side, scope and requested quantity never
-  change. A modification is a new version; a quantity increase is a new record.
-- **Persist before effect:** every transition is committed and audited before the next external
-  action.
-- **Recovery is a startup duty:** every ambiguous record and every persisted-but-unsent record
-  is reconciled before any new work is admitted.
-- A durable per-entity block is separate from a global halt and is cleared only by
-  reconciliation.
+## 8. Sans-IO State Machines, Watchdogs and Durable Intents
 
-## 9. Persistence and durability
+Every entity with a lifecycle (command, actuation, transfer, mission task, lease, workflow) is
+an explicit persisted state machine — never a bag of booleans or implicit task stack state:
 
-- Durable intent before external effect: the record that justifies an action is written before
-  the action is performed.
-- One writer per database. Write transactions are short (`BEGIN IMMEDIATE` for SQLite) and are
-  never held across an `await` or a network call.
-- Each module owns its tables. No module writes another's tables.
-- Unique constraints encode idempotency (`order_id`, `execution_id`, `idempotency_key`,
-  `nonce`).
-- Append-only tables (ledger, fills, audit, transitions) are protected by `BEFORE UPDATE` and
-  `BEFORE DELETE` triggers that abort. Protection is not a convention.
-- Canonical storage forms: UUIDs as lowercase strings, enums as snake_case, money as amount plus
-  currency (decimal strings, never floats), structured payloads as canonical JSON bytes with a
-  companion hash column.
-- Every connection sets and verifies its pragmas (WAL, foreign keys, busy timeout, durability
-  level) in a test.
-- Crash safety is a test, not a hope: the process is killed at every persistence boundary and
-  exactly-once recovery is asserted.
-- Ambiguous outcomes are reconciled against the external system's truth before retrying. A
-  mutating call is never blindly retried.
-- Migrations are forward-only, numbered, transactional, checksummed and tested against a
-  database at the previous version. A downgrade is a restore, never a reverse migration.
-- Backups use the database's own backup mechanism, never a raw copy of a live file, and a
-  restore is not complete until it is verified.
+```rust
+/// Canonical L0 pure transition: deterministic, synchronous, zero I/O, bounded effects.
+pub fn transition(
+    state: &LifecycleState,
+    event: LifecycleEvent,
+    now_mono_ns: MonotonicNanos,
+) -> Result<(LifecycleState, BoundedVec<Effect, MAX_EFFECTS>), TransitionError>;
+```
 
-## 10. Wire protocols and canonicalization
+- **Single-writer table:** every state documents its sole writer component and authority source
+  (local policy, external response, reconciliation). Two writers for one state is a defect.
+- **Normative transition matrix:** `From | Event | Guard | Emitted Effect | To` is documented and
+  tested with >= 1 positive test per legal row and negative tests proving illegal edges reject.
+- **Terminal states are sealed:** once terminal, a record emits zero further external effects.
+  Retrying business intent mints a new record linked via `supersedes_id` with a fresh identity.
+- **First-class ambiguity:** `Ambiguous` / `Unknown` is an explicit persisted state, never
+  collapsed into success or failure. It resolves solely by querying authoritative external truth
+  against the durable intent record — never from volatile memory.
+- **Generation gating vs external facts:** stale internal events from superseded generations are
+  dropped with a structured audit event. Authoritative external facts (executions, hardware
+  telemetry confirmations, settlements) apply **exactly once** keyed by unique external ID,
+  enforced by database constraints rather than memory sets alone.
+- **Post-persistence immutability:** identity, target, direction, scope, and requested magnitude
+  never mutate in place after creation; modifications create versioned or replacement records.
+- **Persist before effect:** commit and audit every durable intent transition *before* emitting
+  the external network or hardware command.
+- **Cold-start recovery duty:** on boot, engines reconcile every `Ambiguous` and
+  persisted-but-undispatched record to closure before admitting new commands.
+- **Dead-man monotonic watchdog:** active controllers refresh a bounded monotonic watchdog lease
+  only after invariant and health checks pass each tick. Lease expiry, tamper failure, or
+  unhandled fault transitions hardware/execution immediately into deterministic `FailSafe`/`Halt`.
+- **Granular vs global halt:** per-entity quarantine blocks (cleared only by reconciliation) are
+  separate from global emergency halt interlocks.
+
+---
+
+## 9. Persistence and Storage Durability
+
+- **Durable intent precedes external action:** write and `fsync`/commit the justifying intent
+  record before actuating hardware or transmitting a mutating network call.
+- **Short, non-suspending write transactions:** enforce single-writer or strict
+  serializable/immediate write lock acquisition per partition (e.g., `BEGIN IMMEDIATE` in SQLite,
+  serializable/advisory-locked tx in Postgres, exclusive append lock in embedded journals). Never
+  hold a transaction across I/O waits, network calls, or suspension boundaries.
+- **Strict schema ownership:** each engine/module owns its tables or keyspaces exclusively; cross-
+  module state access goes through typed Rust APIs, never shared raw table writes.
+- **Constraint-enforced idempotency:** unique constraints enforce single application on
+  `command_id`, `external_fact_id`, `idempotency_key`, and `consumed_nonce`.
+- **Engine-enforced append-only history:** ledgers, external facts, audit chains, and state
+  transitions are protected at the storage layer (`BEFORE UPDATE` / `BEFORE DELETE` abort
+  triggers in SQL engines, or sealed CRC32C/SHA-256 append segments in journal engines) — never
+  by application discipline alone.
+- **Canonical pair-asserted encodings:** store UUIDs as lowercase canonical strings or fixed
+  16-byte arrays, enums as `snake_case`, money as exact decimal string + ISO/domain currency
+  code, physical quantities as explicit fixed-width integers in named base units, and structured
+  blobs as canonical bytes paired with a SHA-256 digest column asserted on both write and read.
+- **Verified durability configuration:** every storage connection sets and **asserts in a test**
+  its durability invariants (e.g., SQLite `journal_mode=WAL`, `synchronous=FULL`,
+  `foreign_keys=ON`, `busy_timeout`; Postgres `synchronous_commit=on`; journal `fsync` on file
+  and parent directory).
+- **Forward-only verified migrations:** migrations are numbered, transactional, SHA-256
+  checksummed, and CI-tested against a fixture at version `N - 1`. Rollback is backup restore,
+  never a down-migration.
+- **Verified backups and crash proof:** backups use the storage engine's consistent snapshot API
+  (never raw `cp` on a live file) and are periodically restore-verified. Crash safety is proven
+  by `kill -9` injection at every persistence boundary (§12.5).
+
+---
+
+## 10. Wire Protocols, Framing and Cryptographic Canonicalization
 
 ### 10.1 Serialization
 
-- `serde` with explicit `rename_all`; `deny_unknown_fields` for configuration and control
-  planes. A field is never ignored.
-- Schema versions are explicit. Pre-1.0 they may change incompatibly; post-1.0, changes within
-  a version are additive only.
-- No `f64` for money in a serialized wire type.
-- Every wire type has a round-trip test and an unknown-field test.
-- Golden request/response fixtures are committed and round-tripped in CI.
+- **Strict schemas:** `serde` wire and config structs declare explicit `rename_all` and
+  `deny_unknown_fields` on configuration and control planes. Unknown control fields never drop
+  silently.
+- **Explicit schema versioning:** every persisted or wire envelope carries an explicit version
+  field. Pre-1.0 versions may break atomically; post-1.0 within-version evolution is additive.
+- **Exact wire numerics:** `f32`/`f64` is forbidden for monetary or exact control setpoints on
+  the wire.
+- **Golden round-trip & rejection fixtures:** every wire type has committed golden fixtures,
+  round-trip tests, and unknown/malformed-field rejection tests in CI.
 
-### 10.2 Framed protocols
+### 10.2 Framed protocols and peer authority
 
-- A frame is version + length prefix + payload. The length equals the bytes read, a maximum
-  size is enforced, and truncated frames and trailing bytes are errors.
-- One request per frame, one response per frame, in order per connection.
-- JSON decoding is depth- and length-limited.
-- Every request carries a mandatory deadline relative to the monotonic clock (`ttl_ms`), never
-  an absolute wall-clock deadline that an NTP step breaks.
-- Peer identity comes from the OS (uid, peer credentials), never from the payload. An `actor`
-  field is audit attribution only and never changes authority.
-- An authority matrix exists per message type and is tested as a table over every role.
-- A rejection never returns success. Errors use a typed kind plus a message and remediation.
-- The version field exists only to reject a mismatched pair. A multi-version server requires an
-  ADR.
+- **Bounded length-prefixed framing:** frames follow `version || u32_be_len || payload` (plus
+  checksum/MAC where transport is untrusted), enforce a hard `frame_bytes_max` cap before
+  allocating, process one request and one response per frame in deterministic order, and reject
+  truncated frames or trailing bytes.
+- **Bounded decoders:** JSON/structured decoders enforce both byte-length and nesting-depth caps.
+- **Monotonic relative deadlines:** requests carry `ttl_ms` relative to ingress monotonic time —
+  never absolute wall-clock timestamps vulnerable to NTP/PTP jumps.
+- **OS/cryptographic peer identity:** authority derives from authenticated transport identity
+  (mTLS cert, Unix `SO_PEERCRED` UID/GID, signed hardware token), never from self-asserted
+  payload fields (`actor` fields are audit attribution only).
+- **Tested authority matrix & actionable rejections:** an explicit `Role x MessageType ->
+  Allow/Deny` table is tested exhaustively over every role and message variant. Rejections never
+  return a success envelope; error payloads carry a typed error kind, message, and remediation.
+- **Single-version rejection by default:** mismatched protocol versions fail closed with a typed
+  diagnostic error; multi-version negotiation requires an ADR.
 
-### 10.3 Canonicalization and hashing
+### 10.3 Canonicalization and tamper-evident hash chains
 
-- One canonical form per hashed payload: RFC 8785 JCS for JSON, applied to versioned schemas.
-- Hashes are domain-separated:
-  `SHA256("project/<purpose>/v1" || canonical_bytes)`, with length-prefixed variable fields
-  (`u32` big-endian length) and big-endian fixed integers, so concatenation ambiguities cannot
-  exist.
-- Decimal money is canonicalized as a JSON **string**, never a number, so precision cannot
-  change in canonicalization.
-- Hash chains use a documented genesis value, contiguous sequence numbers computed inside the
-  write transaction (never `AUTOINCREMENT`) and a unique previous hash.
-- Every canonicalized type has a golden-vector test.
-- Audit chains are verified by prefix inclusion at startup. A mismatch is a tamper event that
-  halts and pages; it is never "repaired" silently.
+- **Deterministic canonical bytes:** hashed JSON payloads use RFC 8785 (JCS) over versioned
+  schemas, encoding exact decimals as strings so precision never shifts. Binary digests use
+  big-endian fixed-width integers and `u32` big-endian length prefixes for variable fields so
+  concatenation collisions are mathematically impossible.
+- **Domain-separated digests:** every hash prefixes its purpose tag:
+  `SHA256("<project>/<purpose>/v1\0" || canonical_bytes)`.
+- **Contiguous audit hash chains:** audit records chain from a documented genesis digest using
+  contiguous sequence numbers assigned inside the write transaction (never gap-prone
+  auto-increment) and a unique constraint on `prev_hash`.
+- **Golden vectors & startup tamper halt:** every canonicalized type has committed golden hash
+  vectors. Startup verifies audit-chain continuity and prefix digests; any mismatch triggers an
+  immediate **tamper halt and operator alert** — never automatic "repair".
 
-## 11. Concurrency and async
+---
 
-- No blocking filesystem, database or network call on an async worker. Use a dedicated
-  blocking thread or `spawn_blocking`.
-- A release-mode guard detects blocking calls on worker threads: a thread-local flag set in the
-  runtime's thread-start hook, because `Handle::try_current()` still succeeds inside
-  `spawn_blocking`.
-- All channels are bounded. `unbounded_channel` is forbidden, and capacity is documented with
-  its reason.
-- Backpressure is preferred to loss for everything that matters.
-- A synchronous mutex is never held across `.await`. The lock hierarchy is strict, documented,
-  and acquiring in reverse order is a defect. `clippy::await_holding_lock` and
-  `await_holding_invalid_type` catch it at compile time.
-- Every network call and shutdown step has a timeout.
-- Futures in `select!` are cancel-safe, or made cancel-safe by persisting state before the
-  await.
-- Structured concurrency: every task is owned, named and joined. Fire-and-forget spawning in a
-  loop is forbidden.
-- High-priority event streams get their own channel and are polled with `biased;`, so a flood
-  of low-value events cannot starve them.
-- Shutdown is phased: `Running -> DrainingCriticalOnly -> HardStop`. New work stops, critical
-  in-flight work drains within a budget, wedged tasks are aborted, durable state is flushed,
-  and the process exits before the supervisor sends SIGKILL.
-- Panics abort the process in engines (`panic = "abort"`). There is no catch-and-continue.
-  Supervisors use start limits so a poison input cannot crash-loop.
-- Tests use a paused clock and seeded RNG, never `sleep`.
+## 11. Memory Planes, Paced Batching and Edge Concurrency
 
-## 12. Testing
+### 11.1 Two-plane memory discipline
 
-### 12.1 Placement
+- **Data / Decision Plane (`L0 core` and `L2b engines`):** pre-allocate arenas, slabs, ring
+  buffers, and fixed-capacity collections (`ArrayVec`/fixed arrays) during initialization.
+  **Hot-path transitions perform zero dynamic heap allocations per tick/event**, enforced by a
+  counting-allocator unit-test gate (`assert_zero_alloc`).
+- **Control / Adapter Plane (`L2a adapters`, startup config, cold diagnostics):** heap allocation
+  is permitted strictly with explicit capacity bounds (`with_capacity(bound)`), hard ingress byte
+  caps, buffer reuse across requests, and `Box<[T]>` / `Box<str>` for immutable owned sequences.
+- **Zero lazy `.clone()` and zero buffer bleed:** pass read views (`&str`, `&[T]`) rather than
+  cloning to appease borrow checks. Clear/zeroize reused I/O scratch buffers before reuse so
+  stale payload bytes never bleed across frames or tenants.
 
-| Kind | Location |
+### 11.2 Single-owner state and paced batching
+
+- **No `Arc<Mutex<T>>` state soup:** shared mutable domain/engine state behind `Arc<Mutex<_>>` or
+  `Arc<RwLock<_>>` is forbidden. Every mutable state graph has **one owning thread or engine
+  loop**, mutated sequentially via message passing over bounded channels with documented
+  capacities (`unbounded_channel` is forbidden).
+- **Run at your own pace:** engines never execute unbounded work reactively per external packet.
+  They pull from inbound rings/channels in bounded batches (`batch_count_max`), amortizing
+  storage flushes and keeping latency deterministic under load spikes.
+- **Priority control lanes:** emergency halt, watchdog, and health signals travel on dedicated
+  bounded channels drained **before** normal data-plane work (`biased;` / priority poll) so flood
+  traffic never starves safety interlocks.
+
+### 11.3 Edge async and process lifecycle (`L2a adapters` and `L3 binaries`)
+
+- **Async strictly at the edge:** async runtimes (Tokio) exist only in `L2a adapters` and `L3
+  binaries` to multiplex network/device I/O into bounded channels feeding synchronous `L2b
+  engines`.
+- **Release-mode worker blocking guard:** blocking syscalls, disk I/O, and CPU spins on async
+  worker threads are forbidden and detected in release builds via a thread-local flag set in the
+  runtime's `on_thread_start` hook (never `Handle::try_current()`, which succeeds inside
+  `spawn_blocking`).
+- **Lock and cancellation safety:** synchronous locks are never held across `.await`
+  (`clippy::await_holding_lock = "deny"`). Where adapter locks exist, lock ordering is
+  documented and acyclic. Every `select!` branch is provably cancel-safe or persists state prior
+  to `.await`. Every I/O call and shutdown phase carries an explicit monotonic timeout.
+- **Structured concurrency:** every background thread or task is named, owned by a supervisor
+  handle or `JoinSet`, and joined on shutdown. Fire-and-forget spawning is forbidden.
+- **Phased fail-safe shutdown:** `Running -> DrainingCriticalOnly -> SafeDisarmAndFlush ->
+  HardStop`, completing within the supervisor's kill budget.
+- **Fail-fast release abort:** `[profile.release]` sets `panic = "abort"` (kept unwind-capable in
+  `dev`/`test` profiles so standard test harnesses operate cleanly; crash tests run isolated
+  child binaries). Process supervisors enforce restart rate-limits so poison inputs halt cleanly
+  rather than crash-looping.
+
+---
+
+## 12. Verification, Deterministic Simulation and Formal Proofs
+
+### 12.1 Test placement
+
+| Verification Kind | Mandatory Location |
 | :--- | :--- |
-| Small private-item unit test | Inline `#[cfg(test)] mod tests`, under 200 lines |
-| Volume, fixtures, property strategies | `src/<module>/tests/` |
-| Public-API integration | Crate-root `tests/` |
-| End-to-end, crash, chaos | Dedicated integration crate or harness |
-| CLI acceptance | One file per command family |
+| Focused private-invariant unit tests | Inline `#[cfg(test)] mod tests` (<= 150 lines) |
+| Exhaustive unit suites, table & property tests | `src/<module>/tests/` |
+| Public crate-API integration tests | `<crate>/tests/` |
+| Deterministic Simulator (DST) & port contracts | `crates/test-support` + engine test suites |
+| Subprocess `kill -9` crash & CLI acceptance | Dedicated integration binary tests (1 file/command family) |
+| Parser/codec fuzz harnesses & corpora | Workspace `fuzz/` crate |
 
-- A standalone `tests.rs` inside `src/` is forbidden.
-- `proptest!` lives beside the property it guards, never in a shared `properties.rs`.
-- Each test gets its own temp directory and database. `TempDir` is returned by value so RAII
-  cleans up: never `.keep()`, never a write into the repository.
+- A standalone `src/tests.rs` is forbidden; `proptest!` and `#[kani::proof]` harnesses live next
+  to the invariants they verify.
+- Every test creates its own RAII `TempDir` / isolated DB instance by value (never `.keep()`,
+  never writing into the repository tree).
 
-### 12.2 Naming and assertions
+### 12.2 Naming, assertions and bad-test elimination
 
-- Test names are sentences: `subject_condition_expected`.
-- One behavior per test. Assert on the contract, not the log.
-- Error assertions match the variant and fields, never the message string.
-- Assertions never depend on task scheduling order.
-- Every assertion that is non-obvious carries a message explaining the expectation.
+- **Sentence naming:** `subject_condition_expected` (covering both positive valid space and
+  negative boundary/rejection space).
+- **Contract assertions:** one behavior per test; match typed error variants and structured
+  fields (never display strings or log lines); include failure context messages on non-obvious
+  assertions; never depend on OS thread/task scheduling order.
+- **Delete or fix any defective test** that: (1) cannot fail (tautological), (2) asserts mock
+  invocation counts rather than state/output properties, (3) depends on wall time, sleep, or
+  test execution order, (4) pins buggy behavior as expected, (5) repeats identical inputs for
+  fake count, (6) copies production implementation logic instead of using an independent oracle,
+  or (7) is `#[ignore]` without a tracked issue or `contract`-lane tag.
+- **Zero flakiness:** injected clock, seeded RNG, zero `sleep`, zero live network. A flaky test
+  is quarantined with owner + expiry and fixed or deleted before expiry; **never auto-retry
+  failing tests**.
 
-### 12.3 What makes a test bad
+### 12.3 Deterministic Simulation Testing (DST)
 
-Any test that has one of these defects is fixed or deleted:
+- `crates/test-support` provides a single-threaded, seeded **Deterministic Simulator** driving
+  `L2b engines` over simulated `L1 ports` (virtual monotonic clock, fault-injecting storage,
+  reordering/dropping transport, simulated hardware bus).
+- Every PR runs >= 256 DST seeds (`ci`) and `nightly` runs >= 10,000 seeds, asserting global
+  conservation, safety-interlock invariants, idempotency, and post-crash recovery convergence
+  after every simulated step. Any failing seed becomes a permanent named regression test.
 
-- It can only pass (no possible failure).
-- It asserts a mock was called rather than that a property holds.
-- It depends on time, ordering or another test.
-- It pins the bug: it asserts the current wrong output as expected.
-- Its case count comes from repeating one fixture instead of distinct inputs.
-- It duplicates the implementation instead of using an independent oracle.
-- It is skipped or ignored without a tracked reason.
+### 12.4 Property testing and bounded model checking (`kani`)
 
-### 12.4 Determinism
+- **Property tests (`proptest`):** disable `failure_persistence` (shrunk failures become named
+  code tests, never committed seed files); use boundary-biased generators (`0`, `1`, `MAX - 1`,
+  `MAX`, duplicates, expired TTLs); verify stateful command sequences against a simple reference
+  model (>= 256 cases in `ci`, >= 1,024 in `nightly`).
+- **Formal proofs (`kani`):** critical `L0 core` checked math, fee/risk/unit rounding, canonical
+  framing bounds, and safety-interlock predicates carry `#[kani::proof]` bounded model-checking
+  harnesses verified in `nightly` to prove zero panic, overflow, or invariant violation across
+  all bit-patterns within domain bounds.
 
-- Injected clock, seeded RNG, no sleeps, no real network, no shared temp paths.
-- A flaky test is a defect: it is quarantined with an owner and expiry, and fixed or deleted
-  before expiry. A failing test is never auto-retried.
+### 12.5 Fuzzing and OS fault injection
 
-### 12.5 Property tests
+- **Parser fuzzing:** every external parser/decoder (JSON, binary frames, config, hardware
+  telemetry, CSV) has a `cargo-fuzz` target calling the **exact production entry point** with an
+  invariant/round-trip oracle. Compile-only fuzz checks fail the gate; `ci` runs smoke iterations
+  and `nightly` runs sustained fuzz budgets.
+- **Process `kill -9` crash matrix:** fault-injection tests spawn real child binaries, issue
+  `SIGKILL` across every persistence and actuation boundary, cold-restart, run startup
+  reconciliation (§8), and assert zero data corruption and **at-most-once / exactly-once**
+  external effect semantics under injected `5xx`, `429`, timeouts, truncated frames, duplicate
+  and out-of-order deliveries, clock jumps, and `ENOSPC` (disk full).
 
-- `failure_persistence` is disabled. A shrunk failure becomes a named regression test, never a
-  committed seed file.
-- The oracle is an independent spec (a simpler model or a wider integer), never copied helper
-  logic from the code under test.
-- Generators are boundary-biased: `0`, `MAX`, `MAX - 1`, duplicates, expired deadlines.
-- Stateful behavior is tested with generated operation sequences checked against a reference
-  model after every step.
-- At least 256 cases run in CI and 1,024 nightly.
+### 12.6 Fakes, external probes, coverage and mutation
 
-### 12.6 Fuzzing
+- **Contract-verified fakes:** hand-written fakes in `crates/test-support` pass the exact same
+  port contract suite as real adapters. Mocking frameworks are forbidden in `core` and `engines`.
+  Deterministic mock servers script fault modes and record requests without fabricating unreceived
+  successes. Production code contains zero test-only branches.
+- **Scheduled external contract probes:** real-system probes mark `#[ignore = "contract-lane"]`
+  locally, execute read-only on schedule (`contract` lane), page on failure, never skip silently,
+  and run mutating probes only on explicit operator trigger with hard micro-caps and immediate
+  cancellation.
+- **Ratcheting coverage & mutation proof:** per-crate coverage enforces non-decreasing floors
+  without `--ignore-run-fail`. `cargo-mutants` runs on PR diffs (`ci`) and full crates
+  (`nightly`); surviving mutants are fixed (or explicitly marked `#[mutants::skip]` with a proof
+  comment on equivalent mutants). Every bug fix lands with a red-before-green regression test
+  **plus** a codebase-wide sweep eliminating sibling instances of the defect class.
 
-- Every parser (JSON, binary frames, CSV, config, protocol) has a fuzz target with a real
-  corpus and an oracle: no panic, no hang, no NaN where forbidden, round-trip where applicable.
-- The fuzzer invokes the actual production parser, never a sibling struct.
-- Compile-only "fuzzing" is a gate failure: the harness executes iterations.
-- A crash becomes a corpus seed plus a regression test.
+---
 
-### 12.7 Fault injection
+## 13. Lints, Formatting, `xtask` and Architecture Gates
 
-- Tests run a real child process, kill it with `kill -9` at every boundary, restart cold, check
-  integrity, and assert exactly-once behavior.
-- Injected faults: timeouts, 5xx, 429 with reset, malformed and truncated bodies, duplicate and
-  out-of-order events, disconnects, clock jumps, disk full.
-- Each injected fault has a documented expected outcome.
+- **Enforcement hierarchy:** compile-time types and typestates first, compiler/Clippy lints
+  second, executable `arch-gate` tests third, human/agent review last.
+- **Pinned toolchain & formatting:** `rust-toolchain.toml` pins the exact compiler version.
+  `rustfmt.toml` enforces 4-space indentation and `max_width = 100` via `cargo fmt --check`.
+- **Single gate runner:** `cargo xtask` is the **sole** automation entry point (`quick`, `ci`,
+  `nightly`, `contract`, `release`). Makefiles, shell scripts, or duplicate CI command glue are
+  forbidden. Clippy runs per binary with `-D warnings` (never `--workspace` across conflicting
+  feature sets).
+- **Workspace lint, profile, and `clippy.toml` baseline** (inherited by every crate):
 
-### 12.8 Doubles and mock servers
+```toml
+# Cargo.toml
+[workspace.lints.rust]
+unsafe_code = "forbid"                    # Zero unsafe anywhere in workspace; no exceptions
+unused_must_use = "deny"
+missing_debug_implementations = "deny"
 
-- Hand-written fakes implement the same port as the real adapter and pass the same contract
-  suite. Mocking frameworks are forbidden for core logic.
-- A mock server scripts responses per request in deterministic order, offers fault modes
-  (timeout, 500, 429 with reset, malformed body, duplicate fill, out-of-order fill,
-  cancel-after-fill), and records every request so tests assert exactly-once. It never
-  simulates success for a request it did not receive.
-- Test-only branches in production code are forbidden. Use traits, generics or
-  `#[cfg(test)]`.
-- A fixture never hides a risky default.
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"                 # Forbids #[allow]; use #[expect(lint, reason = "...")]
+cognitive_complexity = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"                            # Explicit assert! only for invariant violations (§4.2)
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+await_holding_lock = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+float_cmp = "deny"
+large_stack_arrays = "deny"
+mem_forget = "deny"
+rc_buffer = "deny"
+rc_mutex = "deny"
 
-### 12.9 Real external systems
+[profile.release]
+panic = "abort"
+lto = "thin"
+codegen-units = 1
+overflow-checks = true                    # Hardware/money safety: integer overflow never wraps
 
-- Contract tests are `#[ignore]` locally and run read-only against the real system in a
-  scheduled lane.
-- Mutating probes run only when an operator explicitly triggers them, capped in size, tagged,
-  and cancelled immediately.
-- A failure pages. A skip is never silent.
+# clippy.toml — enforces §3 ceilings and test-only .expect("reason") at compile time
+# allow-unwrap-in-tests = false
+# allow-expect-in-tests = true
+# allow-dbg-in-tests = false
+# cognitive-complexity-threshold = 15
+# too-many-lines-threshold = 80
+# too-many-arguments-threshold = 5
+```
 
-### 12.10 Coverage and mutation
+- **Strict lint suppression hygiene:** `#[expect(lint, reason = "...")]` is the sole permitted
+  override (auto-failing when stale); `#[allow]` is banned except at module scope on untouched
+  machine-generated code naming its generator. `#[expect(dead_code)]` is forbidden (delete dead
+  code); `#[deprecated]` is forbidden pre-1.0.
 
-- Coverage runs per crate with floors, never with `--ignore-run-fail`. The floor is raised as
-  coverage rises and never lowered.
-- Mutation testing runs on the PR diff and fully nightly. A surviving mutant is a missing test
-  or dead code: both are fixed, never waived. A waiver is a `#[mutants::skip]` at the exact
-  item with a reason.
-- Every bug fix includes the pre-fix failing test (mutation proof) and a sweep for sibling
-  instances of the same class. "One test per bug" is not closure.
+### 13.1 Executable `arch-gate` specification
 
-## 13. Lints, formatting and the gate
+`xtask` / an `arch-gate` test suite parses `Cargo.toml` metadata and the AST/source tree to fail
+CI on everything the type system alone cannot express:
 
-- The toolchain is pinned in `rust-toolchain.toml`, never floating. `rustfmt` defaults are
-  enforced by `cargo fmt --check`.
-- Workspace lints are declared once in the root `Cargo.toml` and inherited: `unsafe_code`
-  forbid, `clippy::all` deny, a curated `pedantic` set, `unwrap_used`/`expect_used`/`panic`
-  deny in libraries, `await_holding_lock` deny, `print_stdout`/`print_stderr` deny in
-  libraries, and `indexing_slicing`, `arithmetic_side_effects`, `cast_possible_truncation`,
-  `float_cmp` deny in money and numeric crates.
-- `#[expect(lint, reason = "...")]` is the only suppression. `#[allow]` is forbidden by
-  `clippy::allow_attributes`. A suppression fails when the lint stops firing, so a stale
-  expectation is deleted. Generated code is the sole exception: its own module, never
-  hand-edited, with a module-level `#[allow]` naming the generator.
-- `#[expect(dead_code)]` is forbidden: delete the code. `#[deprecated]` is forbidden before a
-  compatibility policy exists.
-- CI runs clippy with `-D warnings` per binary. `--workspace` is never used when features
-  differ.
-- `xtask` is the only gate runner: `cargo xtask quick` for the inner loop and `cargo xtask ci`
-  for the full gate. A Makefile, shell script or second entry point for the same commands is
-  forbidden.
-- Enforcement preference: compile-time types first, lints second, executable architecture
-  tests third.
+1. **Diamond DAG & sibling isolation:** verifies `L0 -> L1 -> (L2a || L2b) -> L3` and proves
+   zero edges exist between any `*-adapter-*` and `*-engine-*` crate.
+2. **Layer purity & Sans-IO enforcement:** proves `L0 core` and `L2b engines` import zero async
+   runtimes (`tokio`, `async-std`), network/DB drivers, filesystem I/O, or wall-clock APIs, and
+   that `L0`/`L1` public APIs expose zero third-party types.
+3. **Module & export layout:** enforces `mod.rs` ban in `src/` (outside `tests/mod.rs`), bans
+   `src/tests.rs`, bans `prelude` modules and `pub use *`, and checks §3 file, function,
+   module-root, depth, parameter, and 12-entry directory ceilings.
+4. **Forbidden constructs:** bans `unsafe`, direct/mutual recursion in production modules,
+   `unbounded_channel`, `Arc<Mutex<...>>` / `Arc<RwLock<...>>` in `core` and `engines`,
+   unannotated `Result` discards, `println!`/`eprintln!` outside CLI output adapters,
+   `std::env::var` outside `bins/*`, `.proptest-regressions` files, and historical meta-comments.
+5. **Live-needle self-tests:** every `arch-gate` rule includes a unit test feeding a synthetic
+   violation fixture to prove the detector still fires after refactors.
 
-### 13.1 Architecture gates
+### 13.2 Non-bypassable hermetic CI lanes
 
-Executable architecture tests (a dev-only test crate that reads the source tree) enforce what
-the type system cannot:
+`--ignore-run-fail` and automatic test retries are forbidden; a gate that cannot fail is a bug.
+`quick` and `ci` are **100% hermetic and runnable offline**:
 
-- Layer direction (no upward dependency).
-- Module convention (`x.rs` XOR `x/mod.rs`).
-- File-size ceilings and directory entry ceilings.
-- Forbidden constructs: `unsafe`, `unbounded_channel`, `std::sync::Mutex` where banned,
-  wall-clock reads outside the time module, `proptest-regressions` persistence, silent
-  discards, `println!` outside app layers, environment reads outside the boundary.
-- Every gate rule has a self-test ("live needle") that proves the rule still matches something,
-  so a refactor cannot silently disable it.
-
-Every allowlist entry carries an owner and an expiry date and shrinks only.
-
-### 13.2 The gate must be able to fail
-
-- `--ignore-run-fail` is never used. Execution is never replaced by compilation. A stress run always carries its repetition count.
-- A failing test is never auto-retried. A rerun reproduces an infrastructure failure only, and its result is recorded.
-- A lane that cannot fail is a bug.
-
-### 13.3 CI lanes
-
-All five lanes exist:
-
-| Lane | When | Contents |
+| Lane | Trigger | Mandatory Checks |
 | :--- | :--- | :--- |
-| `quick` | Local | fmt, per-binary clippy, focused tests |
-| `ci` | Every PR | full clippy `-D warnings`, nextest, compile-fail tests for capability tokens, crash matrix, arch/DAG gate, docs link gate, mutation on diff, Miri on the pure core, coverage, golden fixtures and public-API snapshot, fuzz smoke, `cargo-deny` and `cargo-machete` |
-| `nightly` | Nightly | full mutation, fuzz budget, stress counts, full coverage, workspace Miri, Loom, feature powerset, benchmarks against baseline, `cargo-udeps`, `cargo-audit` |
-| `contract` | Scheduled | read-only real-system probes |
-| `release` | Tag | full gate, benchmarks against budgets, signed artifacts |
+| `quick` | Inner loop | `fmt --check`, per-binary `clippy -D warnings`, `arch-gate`, targeted `nextest` |
+| `ci` | Every PR & `/goal` exit | Full per-binary `clippy -D warnings`, `nextest`, `arch-gate` + live-needle self-tests, `trybuild` capability compile-fail proofs, DST (>= 256 seeds), `assert_zero_alloc` hot-path checks, Miri on pure `L0 core` & `L2b engines`, `kill -9` crash matrix, golden wire/hash fixtures, `cargo-public-api` diff, diff `cargo-mutants`, coverage floors, fuzz smoke iterations, docs reachability/link gate, `cargo-deny`, `cargo-machete` |
+| `nightly` | Scheduled nightly | Full `cargo-mutants`, `kani` formal proofs on `L0 core`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom concurrency models on adapter primitives, `cargo hack --feature-powerset`, instruction-count benchmark regression gate, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
+| `contract` | Scheduled / operator | Read-only external system/hardware contract probes (mutating probes operator-triggered only) |
+| `release` | Signed tag | Full `ci` + `nightly` verification, latency/instruction budget verification, reproducible `--locked` build, signed artifacts & SBOM |
 
-- The public API surface is tracked with `cargo-public-api`, so changes are visible in review.
-- Allocation assertions guard hot paths in unit tests.
-- Miri runs on the pure core on every PR and on the workspace nightly.
+---
 
 ## 14. Documentation
 
-- Module headers (`//!`) state what and **why**.
-- `///` is on every public item, with `# Errors` and `# Panics` where they apply.
-- Comments explain why, never what. Commented-out code is forbidden.
-- A `TODO` names a tracked issue: `TODO(#123): ...`.
-- Magic numbers become named constants with units.
-- Every crate has a README: purpose, usage, links to the relevant design doc.
-- Rationale comments (`Why: ...`) carry no orphan review or finding IDs. They describe the
-  behavior, not the ticket that once found it.
-- Long-form design docs live beside the code they describe and stay current: a stale doc is a
-  defect.
-- Docs are gated: every document is reachable from the docs index, every relative link
-  resolves, and an orphan document or broken link fails CI. Documentation is updated in the
-  same change as the code it describes, or the change is provably internal.
+- **Module headers (`//!`):** every module begins with what responsibility it owns, what
+  invariants it upholds, and **why** its boundary exists.
+- **Public item docs (`///`):** begin with a single-line summary (~15 words), followed by usage
+  context and canonical `# Errors` and `# Panics` sections wherever applicable. Deliberate facade
+  re-exports carry `#[doc(inline)]`.
+- **High-signal comments:** write complete sentences explaining *why* and domain math/hardware
+  constraints — never restating *what* the syntax already says, never leaving commented-out code,
+  and never embedding stale review IDs or refactoring meta-history (§0.3).
+- **Tracked work & named constants:** every `TODO` cites an issue (`TODO(#123): ...`). Magic
+  numbers are forbidden; promote them to unit-suffixed constants with rationale comments.
+- **Gated living docs:** every crate has a `README.md` (responsibility, architecture layer, key
+  invariants). Every Markdown doc in `docs/` is reachable from `docs/index.md` with CI-verified
+  relative links and updates in the same commit as the behavior it describes.
 
-## 15. Dependencies and supply chain
+---
 
-The decision order is: std, then an existing workspace crate, then a vetted dependency, then
-hand-rolled code only for small, domain-specific, fully testable logic.
+## 15. Dependencies and Supply Chain
 
-- **Never hand-roll:** cryptography, TLS validation, parsers of untrusted input, databases,
-  allocators, sync primitives, compression. These are vetted crates.
-- **Hand-roll:** state machines, business formulas, id derivations, policy checks - with tests.
-- A new direct dependency has a written reason (an ADR for large ones) and an allowlist row with
-  an owner and expiry.
-- Requirements for a dependency: maintained (a release in the last 12 months or an explicit
-  reason), an OSI-approved license, `default-features = false` with an explicit feature list,
-  advisory-clean, compatible with the pinned toolchain, no duplicate major version when
-  avoidable, and no C or native dependency unless justified.
-- `Cargo.lock` is committed for binaries and every build uses `--locked`. CI actions are pinned
-  by commit SHA.
-- Tooling: `cargo-deny` (licenses, bans, advisories, sources), `cargo-audit`, `cargo-machete`
-  (unused), `cargo-udeps` (nightly), `cargo-geiger` (unsafe surface) at review.
-- Banned: `openssl` and `native-tls` (TLS is `rustls`), `serde_yaml` (unmaintained),
-  `lazy_static` (`LazyLock` exists), git dependencies without a pinned rev, path dependencies
-  outside the workspace, and every unmaintained crate.
-- `unsafe` in a dependency is reviewed. It is never a reason to allow `unsafe` in workspace
-  code.
-- Dependency update batches are reviewed commits, never a side effect of a build.
+Evaluate in strict order: **`core`/`std` -> existing workspace crate -> vetted minimal third-
+party crate -> small, fully tested domain code**.
 
-## 16. Performance
+- **Never hand-roll:** cryptography, TLS, untrusted wire/format parsers, storage engines,
+  compression, memory allocators, or low-level lock-free primitives.
+- **Always hand-roll (with exhaustive tests):** domain state machines, safety interlocks,
+  accounting/physical formulas, ID/digest domain tags, and authorization policies.
+- **Strict admission bar:** every new direct dependency requires written justification (an ADR
+  for foundational crates), active maintenance (release within 12 months or explicit ADR waiver),
+  OSI-approved permissive license, `default-features = false` with minimal features, clean
+  advisories, pinned MSRV compatibility, zero avoidable duplicate major versions, and zero
+  unjustified C/`-sys` build scripts.
+- **Absolute zero workspace `unsafe`:** workspace crates never use `unsafe` (§13). If hardware or
+  OS interfacing requires FFI, it lives in an external, standalone, single-purpose wrapper
+  repository vetted by `cargo-geiger`, Miri/ASan, and an ADR before admission.
+- **Reproducible supply chain:** commit `Cargo.lock` and pass `--locked` on every build/test
+  invocation; pin all CI actions/containers by full commit SHA; audit continuously with
+  `cargo-deny`, `cargo-audit`, `cargo-machete`, `cargo-udeps`, and `cargo-geiger`.
+- **Banned dependencies:** `openssl` and `native-tls` (use `rustls`), `serde_yaml`,
+  `lazy_static` (use `std::sync::LazyLock`), unpinned git dependencies, out-of-workspace path
+  dependencies, and any unmaintained advisory-flagged crate. Dependency updates land as dedicated
+  reviewed commits, never mixed with feature work.
 
-- Measure before optimizing: benchmarks with a stored baseline, using instruction counts
-  (deterministic) rather than wall clock on shared CI.
-- Allocation assertions in unit tests guard hot paths.
-- A benchmark baseline update is a reviewed commit with the benchmark that justified it.
-- Latency budgets are documented per operation and guarded by a test or an SLO, never by a
-  comment.
+---
 
-## 17. Compatibility and versioning
+## 16. Performance and Mechanical Sympathy
 
-- Pre-1.0 there is no backward-compatibility guarantee. Replaced code paths and shims are
-  deleted outright, and a rename is a hard change in one commit with every call site updated.
-- Post-1.0 the public surface follows semver, and a breaking change needs an ADR and a
-  migration note.
-- Deprecations stay visible for one minor version with a pointer to the replacement, and are
-  removed on schedule.
-- Protocol versions exist to reject mismatched pairs, not to serve multiple versions at once.
-  A multi-version server requires an ADR.
+- **Design-time resource sketches:** before coding hot subsystems, budget bandwidth and latency
+  across the four physical resources in order of cost: **network -> disk -> memory -> CPU**,
+  weighted by invocation frequency.
+- **Batching and cache sympathy:** amortize syscalls, `fsync`s, channel crossings, and cache
+  misses by processing bounded batches over contiguous flat slices/arrays rather than pointer-
+  chasing nested heap allocations. Extract tight inner compute loops into standalone pure
+  functions taking primitive/slice arguments so register caching is transparent to both compiler
+  and reader.
+- **Deterministic measurement:** guard hot paths with `assert_zero_alloc` unit assertions and
+  instruction-count benchmarks (deterministic on shared CI) compared against committed baselines.
+  Updating a benchmark baseline requires a reviewed commit demonstrating the measurement.
+- **Enforced latency budgets:** critical path p50/p99/max budgets are codified in executable
+  tests and production SLO monitors, never left as aspirational comments.
 
-## 18. Observability, secrets and redaction
+---
 
-- Logs are structured (JSON) to stderr. Stdout is reserved for the program's output contract
-  (the JSON envelope). Log once at the boundary, at the level of the consequence; never
-  log-and-return-and-log-again upstream.
-- One tracing span per unit of work (an order, a request, a reconciliation pass), carrying
-  stable fields: ids, scope, state. Stages are child spans.
-- One metrics registry with one owner per process. It is extended, never supplemented by ad-hoc
-  counters. Latencies come from the injected clock, never a wall-clock read.
-- Every metric family, log field and span attribute is classified as secret, sensitive,
-  internal or public.
-- Secrets are zeroizing types, never `Debug`/`Display`, never in environment variables.
-- Redaction is mandatory on every output path: JSON data fields, error chains, tracing fields
-  and a panic hook, each covered by a secret-injection test.
-- Logs and records never contain keys, tokens, signatures or full account numbers.
-- Logs are operational, never authority: no decision is reconstructed from logs when the
-  durable records say otherwise.
+## 17. Compatibility and Versioning
+
+- **Pre-1.0 zero-shim rule:** before `1.0.0`, delete superseded types, paths, and adapters
+  outright in a single atomic commit updating every call site. Compatibility aliases and dead
+  migration shims are forbidden.
+- **Post-1.0 disciplined semver:** public library surfaces are tracked by `cargo-public-api`;
+  breaking changes require an ADR and migration guide. Approved deprecations point to their
+  replacement for exactly one minor release and are deleted on schedule.
+- **Fail-closed protocol versions:** wire protocols reject version mismatches immediately unless
+  multi-version support is explicitly chartered by an ADR.
+
+---
+
+## 18. Observability, Secrets and Redaction
+
+- **Structured stderr telemetry, clean stdout contract:** emit structured JSON logs to `stderr`;
+  reserve `stdout` strictly for machine-parseable CLI/IPC output contracts. Log each operational
+  error **once** at the handling boundary at the severity of its system consequence — never
+  log-and-rethrow upstream.
+- **Work-unit spans and single metrics authority:** wrap each command, actuation, or
+  reconciliation pass in a `tracing` span carrying stable fields (`command_id`, `entity_id`,
+  `generation`, `state`). Maintain **one** typed metrics registry per process using latencies
+  computed from the injected monotonic clock and zero-allocation hot-path counters.
+- **Mandatory data classification:** classify every log field, span attribute, and metric label
+  as `secret | sensitive | internal | public`.
+- **Zeroizing secrets & universal redaction:** wrap keys, tokens, nonces, and credentials in
+  `Zeroize`-on-drop types without `Debug`, `Display`, or `Clone` leaks; **never pass secrets via
+  environment variables or CLI flags** (load from `0600` files, OS keyrings, or HSMs). Enforce
+  redaction across JSON serializers, error chains, `tracing` visitors, and the process panic
+  hook — each proven by a secret-canary injection test.
+- **Logs are never authority:** operational decisions and recovery reconstruct strictly from
+  durable verified state (§9), never from log streams.
+
+---
 
 ## 19. Governance
 
-- **ADRs** govern irreversible or cross-cutting decisions: `docs/adr/NNNN-title.md` with
-  status, date, context, decision, alternatives, consequences, affected documents and
-  approval. An ADR index lists them all.
+- **Architecture Decision Records (ADRs):** irreversible, security-sensitive, dependency, or
+  architectural changes require `docs/adr/NNNN-slug.md` (status, date, context, decision,
+  rejected alternatives, safety/performance consequences, affected sections, approval) indexed in
+  `docs/adr/index.md`.
 - **Change classes:**
 
-| Class | Examples | Requirements |
+| Class | Scope | Mandatory Gate |
 | :--- | :--- | :--- |
-| Editorial | Typo, dead link | Review |
-| Code | Refactor, feature, bug fix | Full gate, tests, red-before-green for fixes |
-| Configuration | Limits, symbols, endpoints | Reviewed file, audit record, restart |
-| Architecture | Layer change, new authority, new store | ADR plus owner approval |
-| Emergency | Incident mitigation | Fix first, document within one day, never skip the test permanently |
+| Editorial | Docs clarity, typo, broken link | `cargo xtask ci` docs gate + review |
+| Code | Feature, refactor, bug fix | Full `cargo xtask ci`, red-before-green + class sweep for bugs |
+| Configuration | Limits, endpoints, hardware calibration | Typed schema validation, audit record, controlled restart |
+| Architecture | Layer boundary, new authority, store, crate, dep | Approved ADR + `arch-gate` update + owner sign-off |
+| Emergency | Active incident containment | Safe halt/mitigation first; ADR + full tests within 24h or revert |
 
-No change is both emergency and permanent: an emergency patch is reverted or promoted through
-the full process.
+No change is both emergency and permanent.
 
-- **Commit discipline:** conventional commits (`type(scope): summary`), one logical change per
-  commit, a refactor never mixed with a behavior change, short-lived branches, squash merges.
-- **Definition of done:** the workspace compiles; the gate is green; new behavior has a test
-  that fails without it; no new allowlist entry, budget increase or ignored warning; docs are
-  updated or the change is provably internal; bug fixes reproduce red before green.
-- **Cadence:** monthly dependency batch, monthly toolchain bump with a full gate, quarterly
-  architecture review, periodic restore drill.
+- **Commit discipline:** Conventional Commits (`type(scope): imperative summary`) with
+  self-contained commit bodies explaining *why* for `git blame`; one logical change per commit;
+  **never mix structural refactoring with behavior changes**; short-lived branches; squash or
+  linear fast-forward merges.
+- **Definition of done:** workspace compiles warning-free; `cargo xtask ci` exits `0`; zero
+  ratchet allowlist entries, raised size ceilings, or `#[allow]` attributes; new behavior fails
+  its test when removed; bug fixes prove red-before-green and sweep the defect class; docs and
+  ADRs match code in the same commit.
+- **Operational cadence:** monthly reviewed dependency batch, monthly pinned-toolchain upgrade
+  through full `nightly` gate, quarterly architecture & `cargo-geiger` audit, periodic backup-
+  restore and emergency-halt drill.
 
-## 20. Review checklist
+---
 
-- Does the test fail if the behavior is removed?
-- Is it deterministic?
-- Is the module named for its concern, not its shape?
-- Is there a single owner for any shared helper?
-- Is the public surface minimal?
-- Does any fallible value get discarded silently?
-- Is the error typed and documented?
-- Would a wrong call fail to compile?
-- Does every state have exactly one writer, and is every transition tested?
-- Is the ambiguous case represented, or is it collapsed into success or failure?
-- For a bug: was it red before the fix, and was the class swept?
-- Would a new engineer find this file where they expect it?
+## 20. Review and Autonomous `/goal` Completion Checklist
+
+Every pull request reviewer — and any autonomous `/goal` verification pass — evaluates all 18
+questions. Any **"no"** blocks completion (`"continue"`):
+
+1. **Gate evidence:** did `cargo xtask ci` run cleanly to exit code `0` in the current state with
+   zero warnings and zero ratchet allowlist entries?
+2. **Sibling DAG:** are `L0 core` and `L2b engines` 100% pure/Sans-IO (zero async, zero I/O, zero
+   wall clock), and are `adapters` and `engines` completely isolated from importing one another?
+3. **Zero leaked types & single path:** do `core` and `ports` expose zero third-party types, and
+   is every `pub` item reachable through exactly one canonical path (no preludes, no glob
+   re-exports, no compatibility shims)?
+4. **File & module discipline:** is `src/**/mod.rs` absent (outside `tests/mod.rs`), is every
+   module named for domain meaning (no `utils`/`common`/`helpers`/`types`), and does every file,
+   function (<= 80 lines), root (<= 100 lines), and directory (<= 12 entries) meet §3 ceilings?
+5. **Bounded execution:** is recursion completely absent, and does every loop, queue, channel,
+   cache, batch, and decoded collection enforce an explicit upper bound?
+6. **Assertions & error split:** do operational errors return exhaustive typed `Result`s (zero
+   silent discards, zero `unwrap`/`expect` in libraries), while internal invariant checks use
+   release-active pair `assert!` and `const { assert!(...) }`?
+7. **Compile-time authority & typestates:** are dangerous actions and hardware/capital
+   transitions guarded by typestates, active monotonic watchdogs, and value-consumed capability
+   tokens backed by `trybuild` compile-fail tests?
+8. **Exact numerics & dimensional safety:** are `f32`/`f64` and `usize` excluded from money,
+   control decisions, storage, and wire models; are money, SI physical units, `Index`, `Count`,
+   and `SizeBytes` strongly typed with checked arithmetic and big-endian unit names?
+9. **State-machine rigor:** does every lifecycle state have one writer, a tested transition table
+   (positive + negative edges), sealed terminals (`supersedes_id`), first-class `Ambiguous`
+   handling, persist-before-effect ordering, and cold-start reconciliation?
+10. **Storage & tamper integrity:** are transactions short and non-suspending, append-only tables
+    trigger/checksum-protected, durability settings test-verified, and hash chains domain-
+    separated and verified at startup?
+11. **Two-plane memory & single-owner state:** are hot `core`/`engine` paths zero-allocation
+    (`assert_zero_alloc`), free of `Arc<Mutex<T>>` state soup, and paced by bounded batch drains
+    with priority halt lanes?
+12. **Edge async safety:** are async worker threads protected by the release-mode blocking guard,
+    free of locks across `.await`, bounded by timeouts, cancel-safe in `select!`, and wired into
+    phased fail-safe shutdown?
+13. **Zero `unsafe` & clean supply chain:** is `#![forbid(unsafe_code)]` active across every
+    workspace crate, `--locked` enforced, banned crates absent, and `cargo-deny`/`machete` green?
+14. **Test quality & DST:** does every test fail if the guarded behavior is removed, run
+    deterministically without `sleep`, cover positive and negative space, and pass Deterministic
+    Simulation Testing and `kill -9` crash recovery?
+15. **Bug-fix closure:** if fixing a bug, was the test proven red before the fix, and was the
+    entire workspace swept for sibling occurrences of the same bug class?
+16. **Redaction & secret hygiene:** are secrets zeroizing, absent from env vars/CLI args, and
+    proven redacted across logs, errors, spans, and panics by canary tests?
+17. **Timeless docs & hygiene:** do module `//!` and item `///` docs explain *why*, are all docs
+    linked from `docs/index.md`, and is the code free of refactoring meta-comments?
+18. **Predictable placement:** would an engineer new to the repository predict the exact crate,
+    directory, and filename of every item added or modified?
