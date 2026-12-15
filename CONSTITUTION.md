@@ -1,13 +1,15 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 4.0 · **Owner:** repository owner
+> **Status:** NORMATIVE · **Version:** 5.0 · **Owner:** repository owner
 >
 > The uncompromising architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
 > **Safety > Correctness > Determinism > Performance > Developer & Operator Experience**.
-> Every rule is mandatory: there are no `SHOULD` or `MAY` clauses, zero backward-compatibility
-> shims, zero migration debt ratchets, and zero waivers. Architectural perfection is chosen over
-> short-term convenience at every boundary — even when compliance requires a clean-slate rewrite.
+> Code and its in-source comments are the **sole source of truth** — external documentation trees
+> are forbidden. Every rule is mandatory: there are no `SHOULD` or `MAY` clauses, zero backward-
+> compatibility shims, zero migration debt ratchets, and zero waivers. Architectural perfection is
+> chosen over short-term convenience at every boundary — even when compliance requires a
+> clean-slate rewrite.
 
 ---
 
@@ -33,25 +35,36 @@ hardware destruction, mission failure, safety hazards, or security compromise:
 
 - **All-or-nothing adoption:** a repository adopting this document adopts every rule in full.
   Partial adoption is non-compliance.
+- **Code + comments are the single source of truth:** 100% of architectural specifications,
+  domain glossaries, invariants, state-transition matrices, wire layouts, resource budgets,
+  design rationales, and operator recovery steps live inside `.rs` source files (`//!`, `///`,
+  `//`), manifest comments, and compiled CLI `--help` / error outputs, compile-checked by
+  `rustc` and `rustdoc` (§16). External `docs/` folders, standalone ADR files, runbooks, wikis,
+  and per-crate `README.md` files are **forbidden**.
 - **Zero debt, zero shims, zero ratchets:** allowlists, debt trackers, `#[allow]` overrides,
   `#[deprecated]` items, compatibility wrappers, and flaky-test quarantines never exist in the
-  repository. Any deviation is a defect fixed immediately, or the constitution is amended first
-  via an approved ADR (§21).
+  repository. Any deviation is a defect fixed immediately, or `CONSTITUTION.md` itself is amended
+  first via an owner-approved commit recording the rationale and rejected alternatives (§21).
 
 ### 0.3 Operational protocols
 
 This document governs four operational modes across engineers, reviewers, and automated
 engineering systems:
 
-1. **Planning & design-before-code:** no production `.rs` code is written for a new system or
-   subsystem until six design artifacts exist: (a) ubiquitous domain terms in `docs/glossary.md`
-   (§16), (b) conservation and safety invariants in `docs/invariants.md`, (c) trust and fault-
-   containment boundaries, (d) state-machine single-writer and transition tables (§8),
-   (e) network/disk/memory/CPU resource sketches (§18), and (f) exact crate and file placement in
-   the closed-world workspace anatomy (§1.2).
+1. **Planning & `.rs` specification-before-bodies:** no function bodies or runtime wiring are
+   written for a new system or subsystem until a **compiling `.rs` specification skeleton** passes
+   `cargo doc --workspace --no-deps --document-private-items`:
+   (a) ubiquitous domain terms linked in `crates/<project>-core/src/lib.rs` (`//! # Glossary`,
+   §16), (b) conservation laws, trust boundaries, and fault-containment zones in crate/module
+   `//! # Invariants` headers + `const { assert!(...) }`, (c) state-machine single-writer and
+   transition matrices in the owning state module's `//!` header (§8), (d) network/disk/memory/CPU
+   budgets in the crate's `//! # Resource Budget` header (§18), and (e) exact domain types, enums,
+   and documented signatures (`/// # Errors`, `# Panics`) placed in the closed-world anatomy
+   (§1.2).
 2. **Architectural & implementation decisions:** every design trade-off resolves strictly by
    `Safety > Correctness > Determinism > Performance > Developer & Operator Experience`, enforced
-   in order by `Compile-Time Types > Compiler/Clippy Lints > Executable Arch-Gate > Code Review`.
+   in order by `Compile-Time Types > Compiler/Clippy/Rustdoc Lints > Executable Arch-Gate >
+   Code Review`.
 3. **Adversarial review & audit:** rubber-stamp approvals are forbidden. Reviews actively attempt
    to falsify invariants, cite `[§X.Y] path:line`, state the concrete financial, physical, or
    security failure mode, verify that tests fail when guarded logic is removed, and block merge
@@ -59,9 +72,9 @@ engineering systems:
 4. **Clean-slate codebase convergence:** when bringing a non-compliant codebase under this
    constitution, never bend the target architecture, folder anatomy, or type model to minimize
    diff size or preserve legacy boundaries:
-   - *Extract the specification first:* capture the domain glossary, conservation/safety
-     invariants, state-machine transition matrices, and black-box golden input/output fixtures
-     from the existing system.
+   - *Extract the specification into `L0` headers & fixtures first:* capture the domain glossary,
+     conservation/safety invariants, and state-machine transition matrices directly in compiling
+     `L0` `//!` module headers and black-box golden test fixtures under `fixtures/`.
    - *Establish the gate:* put zero-dependency `xtask` and `arch-gate` (§14.1) in place first so
      every rule is mechanically enforced from commit one.
    - *Rebuild cleanly bottom-up:* author pure crates in topological order (`L0 core` ->
@@ -175,39 +188,36 @@ Makefiles, shell scripts, or ad-hoc root folders fail `arch-gate`:
 ├── CONSTITUTION.md                  # sole normative architectural and code-quality law
 ├── AGENTS.md                        # 3-line auto-binding pointer to CONSTITUTION.md
 ├── CLAUDE.md -> AGENTS.md           # symlink for automatic Claude Code enforcement
-├── README.md                        # system overview, architecture summary, quickstart
+├── README.md                        # <= 50 lines: system identity + cargo xtask commands ONLY
 ├── bins/                            # L3 deployment binaries (one crate per operational role)
 │   ├── <project>-controller/        # live hardware / ledger / execution daemon
 │   │   ├── src/{main.rs, cli.rs, config.rs, run.rs, output.rs}
 │   │   └── tests/{it.rs, it/<noun>.rs}
-│   ├── <project>-ctl/               # operator CLI (never links daemon live runtime stack)
+│   ├── <project>-ctl/               # operator CLI (ships compiled recovery help; zero daemon stack)
 │   │   ├── src/{main.rs, cli.rs, config.rs, run.rs, output.rs}
 │   │   └── tests/{it.rs, it/<noun>.rs}
 │   ├── <project>-replay/            # bit-exact offline flight-recorder replay binary
 │   └── <project>-migrate/           # offline schema/state migration & backup verifier
-├── crates/                          # flat directory of cohesive library crates
-│   ├── <project>-core/              # L0 #![no_std] zero-dep domain model
+├── crates/                          # flat directory of cohesive library crates (ZERO .md files)
+│   ├── <project>-core/              # L0 #![no_std] zero-dep model (lib.rs owns //! # Glossary)
 │   │   └── src/{lib.rs, error.rs, id.rs, unit.rs, time.rs, arena.rs, policy.rs, <entity>.rs}
 │   ├── <project>-ports/             # L1 synchronous envelopes & driver/verifier contracts
 │   │   └── src/{lib.rs, error.rs, event.rs, outbox.rs, store.rs, bus.rs, crypto.rs}
 │   ├── <project>-engine-<domain>/   # L2b concrete synchronous Sans-IO kernel
 │   │   └── src/{lib.rs, error.rs, config.rs, state.rs, step.rs, interlock.rs, reconcile.rs}
-│   ├── <project>-adapter-<target>/  # L2a external wire, storage, or hardware-bus adapter
+│   ├── <project>-adapter-<target>/  # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs}
 │   └── test-support/                # dev-only fakes, port contract suites, deterministic simulator
 ├── xtask/                           # ZERO-DEP (std-only) workspace gate, replay & automation binary
 ├── fuzz/                            # cargo-fuzz targets + fuzz/corpus/<target>/
 ├── benches/                         # deterministic instruction-count & latency benchmarks
-├── fixtures/                        # golden wire/hash/replay vectors + MANIFEST.sha256
-└── docs/                            # living documentation tree (gated by docs/index.md)
-    ├── index.md                     # master reachability root
-    ├── glossary.md                  # canonical domain vocabulary (1 word per concept)
-    ├── architecture.md              # layer map, authority table, resource sketches
-    ├── invariants.md                # conservation laws, transition tables, safety bounds
-    ├── protocol.md                  # framing, endianness, canonicalization, authority matrix
-    ├── runbooks/                    # operator degraded-mode, halt, and restore procedures
-    └── adr/                         # index.md + NNNN-<slug>.md Architecture Decision Records
+└── fixtures/                        # golden wire/hash/replay vectors + MANIFEST.sha256
 ```
+
+- **Zero external `docs/` or crate `README.md` files:** no `docs/` directory and no `.md` files
+  inside `crates/`, `bins/`, `xtask/`, `fuzz/`, `benches/`, or `fixtures/` may exist. Root
+  `README.md` is capped at **<= 50 lines** (1-paragraph system identity + `cargo xtask` commands
+  only; architectural prose in `README.md` is forbidden).
 
 - **Optional `deploy/` directory:** container specs, systemd units, and provisioning manifests
   live exclusively under `deploy/`, never at repository root.
@@ -288,8 +298,8 @@ Makefiles, shell scripts, or ad-hoc root folders fail `arch-gate`:
 
 ### 2.3 Directory ceilings
 
-- **12-entry cap:** every directory under `src/`, `tests/`, `fixtures/`, and `docs/` holds at
-  most **12 entries** (the flat `crates/` and `docs/adr/` directories are exempt).
+- **12-entry cap:** every directory under `src/`, `tests/`, and `fixtures/` holds at most **12
+  entries** (the flat `crates/` directory is exempt).
 - **Path-qualified uniqueness:** repeated directory names are valid only when parent paths
   disambiguate them without opening files (`adapter-can/src/frame` vs `adapter-tcp/src/frame`).
 
@@ -301,8 +311,9 @@ Makefiles, shell scripts, or ad-hoc root folders fail `arch-gate`:
   crate, directory, file, module, trait, type, and variable names. Name every item for the exact
   domain invariant, physical role, or transformation it owns (`AdmissionGate`, `WatchdogLease`,
   `CanFrameCodec`, `reconcile.rs` — never `OrderManager` or `DataProcessor`).
-- **Ubiquitous single-word glossary:** every domain concept in `docs/glossary.md` uses **one
-  exact word** across Rust types, variables, SQL columns, wire JSON keys, CLI flags, and metrics.
+- **Ubiquitous single-word glossary:** every domain concept defined in
+  `crates/<project>-core/src/lib.rs` (`//! # Glossary`, §16) uses **one exact word** across Rust
+  types, variables, SQL columns, wire JSON keys, CLI flags, and metrics.
   Ad-hoc abbreviations (`cfg`/`conf`, `ctx`, `msg`, `tx`/`txn`, `src`/`dst`, `idx`, `cnt`, `sz`)
   are forbidden (`config`, `context`, `message`, `transaction`, `source`/`target`, `index`,
   `count`, `size_bytes`; primitive loop indices `i`/`j` in tight slice math are the sole
@@ -367,8 +378,7 @@ symmetric call sites marked `// Keep in sync with <path>`; the third site requir
 
 - **Pristine tree:** zero build outputs, databases, logs, `.proptest-regressions`, crash dumps,
   or secrets in git.
-- **Generated code:** built at compile time, never committed, unless an ADR mandates committing
-  it in an isolated module guarded by a CI `--check` freshness test.
+- **Generated code:** built at compile time into `OUT_DIR`, never committed to git.
 - **Hashed fixtures & typed config:** every file under `fixtures/` is listed in
   `fixtures/MANIFEST.sha256` and verified in CI. Configuration parses once at startup in
   `bins/*/src/config.rs` into typed validated structs; stringly lookups and `std::env::var`
@@ -378,24 +388,28 @@ symmetric call sites marked `// Keep in sync with <path>`; the third site requir
 
 ## 3. Size Budgets and Structural Limits
 
-| Unit | Hard Ceiling | Target |
+| Unit (Rust line counts measure executable SLOC, excluding comments & blanks) | Hard Ceiling | Target |
 | :--- | :---: | :---: |
-| Production lines per function (`clippy.toml`) | **80** | <= 50 |
-| Binary `main.rs` lines | **50** | <= 35 |
-| Thin module root (`lib.rs`, parent `x.rs`) | **100** | <= 60 |
-| Production lines per leaf file | **500** | <= 350 |
-| Production lines per crate (split threshold, §1.4) | **12,000** | <= 8,000 |
-| Inline `#[cfg(test)]` block inside a production file | **150** | <= 100 |
-| Dedicated test file (`tests.rs`, `tests/it/*.rs`) | **800** | <= 600 |
+| Executable SLOC per function (`clippy.toml`) | **80** | <= 50 |
+| Executable SLOC in binary `main.rs` | **50** | <= 35 |
+| Executable SLOC in thin module root (`lib.rs`, parent `x.rs`) | **100** | <= 60 |
+| Executable SLOC per production leaf file | **500** | <= 350 |
+| Executable SLOC per crate (split threshold, §1.4) | **12,000** | <= 8,000 |
+| Executable SLOC in inline `#[cfg(test)]` block | **150** | <= 100 |
+| Executable SLOC per dedicated test file (`tests.rs`, `tests/it/*.rs`) | **800** | <= 600 |
+| Root `README.md` total lines | **50** | <= 35 |
 | Integration test binaries per crate (`tests/it.rs`) | **1** | 1 |
 | Internal crate DAG depth (`L0` -> `L3`) | **4** | <= 4 |
 | Source column width (`rustfmt.toml`) | **100** | <= 100 |
-| Entries per directory (excluding `crates/` and `docs/adr/`) | **12** | <= 9 |
+| Entries per directory (excluding flat `crates/`) | **12** | <= 9 |
 | Directory depth below `<crate>/src/` | **3** | <= 2 |
 | Parameters per function (`clippy.toml`) | **5** | <= 3 |
 | Cognitive complexity per function (`clippy.toml`) | **15** | <= 10 |
 | Control-flow indentation depth | **3** | <= 2 |
 
+- **Comments never count against code ceilings:** `arch-gate` measures `.rs` size budgets strictly
+  in **non-comment, non-blank executable lines (SLOC)** so thorough `//!` specifications,
+  transition matrices, and `///` rationale docs are never truncated to pass a line counter.
 - **Immutable gate constants:** enforced simultaneously by `clippy.toml` and `arch-gate` (§14).
   Raising any ceiling to accommodate bloat is forbidden; decompose by domain responsibility.
 
@@ -681,8 +695,8 @@ pub fn transition(
 - **Single-writer table:** every state names its sole writer component and truth source (local
   decision, external response, reconciliation). Two writers for one state is a defect.
 - **Normative transition matrix:** `From | Event | Guard | Emitted Effect | To` is documented in
-  `docs/invariants.md` and code, with >= 1 positive test per legal row and negative tests proving
-  every illegal edge rejects.
+  the owning state module's `//!` rustdoc header using intra-doc links (`[`LifecycleState`]`),
+  with >= 1 positive test per legal row and negative tests proving every illegal edge rejects.
 - **Sealed terminal states:** terminal records emit zero further effects. Retrying business
   intent creates a new record linked via `supersedes_id` with a fresh identity.
 - **First-class ambiguity:** `Ambiguous` / `Unknown` is an explicit persisted state resolved
@@ -903,7 +917,7 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 | Tier | Command | Wall-Clock Budget | Purpose |
 | :--- | :--- | :---: | :--- |
 | **Flow loop** | `cargo xtask quick` | **<= 3s** incremental | Instant save-to-feedback: `fmt --check`, affected `clippy`, `arch-gate` (< 100ms), affected unit tests |
-| **Pre-commit** | `cargo xtask verify` | **<= 30s** incremental | Full local confidence: per-binary `clippy -D warnings`, full `nextest`, 256-seed DST, replay check, `assert_zero_alloc`, fixtures/docs/glossary gates, `cargo-deny`, `cargo-machete` |
+| **Pre-commit** | `cargo xtask verify` | **<= 30s** incremental | Full local confidence: per-binary `clippy -D warnings`, `rustdoc` (`--document-private-items`) & doctests, full `nextest`, 256-seed DST, replay check, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo-deny`, `cargo-machete` |
 | **Merge gate** | `cargo xtask ci` | Hermetic offline | Full proof: `verify` + Miri (`L0`/`L2b`), `trybuild`, `kill -9` crash matrix, CLI JSON/`--dry-run` contracts, diff `cargo-mutants`, fuzz smoke, coverage floors, `cargo-public-api` |
 
 ---
@@ -993,8 +1007,13 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 # Cargo.toml
 [workspace.lints.rust]
 unsafe_code = "forbid"                    # Zero unsafe anywhere in workspace; no exceptions
+missing_docs = "deny"                     # Every pub item documented directly in source (§16)
 unused_must_use = "deny"
 missing_debug_implementations = "deny"
+
+[workspace.lints.rustdoc]
+all = { level = "deny", priority = -1 }   # Broken [intra::doc::links] & invalid rustdoc fail build
+private_intra_doc_links = "allow"         # Verified via cargo doc --document-private-items
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
@@ -1041,12 +1060,14 @@ too-many-arguments-threshold = 5
 `xtask` / `arch-gate` completes in **< 100ms**, scanning `Cargo.toml` metadata, filesystem trees,
 and Rust source to emit 3-part diagnostics (location, violated `§X.Y` rule, remediation):
 
-1. **Closed-world tree, zero `mod.rs` & single integration binary:** enforces the closed root
-   whitelist (including `.cargo/config.toml`), zero `mod.rs` anywhere in the repo, at most one
+1. **Closed-world tree, zero external docs, zero `mod.rs` & single integration binary:** enforces
+   the closed root whitelist (including `.cargo/config.toml` and `README.md <= 50` lines),
+   **forbids any `docs/` directory or `.md` file inside `crates/`, `bins/`, `xtask/`, `fuzz/`,
+   `benches/`, or `fixtures/`**, enforces zero `mod.rs` anywhere in the repo, at most one
    `<crate>/tests/it.rs` binary per crate, zero `build.rs` in `crates/*`, zero external deps in
    `xtask` and `L0 core`, crate naming grammar, mandatory layer skeleton files (`error.rs`,
    `codec.rs`, `step.rs`, `interlock.rs`, `main.rs`/`cli.rs`/`output.rs`), orphan-library
-   absence, and `fixtures/MANIFEST.sha256` integrity (§1, §2, §13.1).
+   absence, and `fixtures/MANIFEST.sha256` integrity (§1, §2, §13.1, §16).
 2. **Diamond DAG, `#![no_std]` `L0` & proc-macro isolation:** verifies `#![no_std]` on `L0 core`,
    DAG depth `<= 4`, zero proc-macro/async/I/O dependencies in `L0`/`L1`/`L2b`, zero edges
    between `*-adapter-*` and `*-engine-*` crates, and zero third-party types in `L0`/`L1`/`L2b`
@@ -1054,7 +1075,7 @@ and Rust source to emit 3-part diagnostics (location, violated `§X.Y` rule, rem
 3. **Determinism, naming grammar & structural budgets:** bans `HashMap`/`HashSet` and wall-clock
    calls in `L0`/`L2b`; bans `prelude` modules, `pub use *`, `core::ops::{Add,Sub,Mul,Div}` on
    domain quantities, unbenchmarked `#[inline]`, and all 20 §2.4 weasel/OOP words; enforces all
-   §3 line, column, depth, and 12-entry directory ceilings.
+   §3 executable-SLOC, column, depth, and 12-entry directory ceilings.
 4. **Forbidden constructs:** bans `unsafe`, `#[deprecated]`, direct/mutual recursion,
    `unbounded_channel`, `Arc<Mutex<...>>`/`Arc<RwLock<...>>` in `core`/`engines`, control-flow
    `Ordering::Relaxed`, `sh -c`, silent `Result` discards (`let _ =` / `.ok()`),
@@ -1071,7 +1092,7 @@ offline**:
 | Lane | Trigger | Mandatory Checks |
 | :--- | :--- | :--- |
 | `quick` | Save / inner loop (<= 3s) | `fmt --check`, affected `clippy -D warnings`, `arch-gate`, affected unit tests |
-| `verify` | Pre-commit (<= 30s) | Full per-binary `clippy -D warnings`, full `nextest`, `arch-gate` + self-tests, DST (>= 256 seeds), flight-recorder replay check, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, docs & glossary gate, `cargo-deny`, `cargo-machete` |
+| `verify` | Pre-commit (<= 30s) | Full per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, full `nextest`, `arch-gate` + self-tests, DST (>= 256 seeds), flight-recorder replay check, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo-deny`, `cargo-machete` |
 | `ci` | Every PR / merge | `verify` + Miri (`L0`/`L2b`), `trybuild` capability/typestate proofs, `kill -9` crash matrix, CLI `--output json` & `--dry-run` contracts, golden wire/hash vectors, `cargo-public-api`, diff `cargo-mutants`, coverage floors, fuzz smoke |
 | `nightly` | Scheduled nightly | Full `cargo-mutants`, `kani` proofs on `L0`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom adapter concurrency models, `cargo hack --feature-powerset`, `cargo llvm-lines`, instruction-count & latency benchmarks, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
 | `contract` | Scheduled / operator | Read-only external system/hardware contract probes |
@@ -1105,8 +1126,8 @@ compile speed, or conceptual clarity:
   adapter wrappers preserving superseded APIs, dead feature flags, and dual V1/V2 runtime code
   paths are **forbidden both pre-1.0 and post-1.0**.
 - **Atomic workspace cutovers:** when a superior domain model, name, or boundary is found, update
-  every call site across the workspace in one atomic commit and delete the old shape completely.
-  Track public crate API changes via `cargo-public-api` and an ADR post-1.0.
+  every call site and `//!` `# Design Decisions` note across the workspace in one atomic commit
+  and delete the old shape completely. Track public crate API changes via `cargo-public-api`.
 
 ### 15.3 Durable journal and state evolution without runtime bloat
 
@@ -1120,20 +1141,33 @@ compile speed, or conceptual clarity:
 
 ---
 
-## 16. Documentation and Ubiquitous Glossary
+## 16. In-Code Single Source of Truth (Zero External Docs)
 
-- **`docs/glossary.md` authority:** defines every domain noun, SI/monetary unit, state name, and
-  operational role once; code, schemas, CLI flags, metrics, and docs use that exact spelling.
-- **Module headers (`//!`) & item docs (`///`):** every module header states responsibility,
-  invariants, and *why* the boundary exists. Every `pub` item begins with a ~15-word summary line
-  plus `# Errors` and `# Panics` sections where applicable, and `#[doc(inline)]` on deliberate
+External documentation directories (`docs/`, standalone ADRs, Markdown runbooks, wikis, and
+per-crate `crates/*/README.md` files) are **forbidden** — `rustc` does not compile them, so they
+inevitably drift and lie. Code and its comments are the sole specification, compile-checked on
+every verification pass by `cargo doc --workspace --no-deps --document-private-items` and
+`cargo test --doc`:
+
+| Knowledge Artifact | Mandatory In-Source Home | Compiler / Gate Drift Lock |
+| :--- | :--- | :--- |
+| **Ubiquitous Glossary** | `crates/<project>-core/src/lib.rs` `//! # Glossary` | Intra-doc links (`[`WatchdogLease`]`) fail `rustdoc` on rename |
+| **Layer Authority & Resource Budgets** | Crate-root `//!` headers (`core`, `ports`, `engine-*`, `bins/*`) | `missing_docs = "deny"` + co-located with crate manifest |
+| **Conservation Laws, Writers & Transitions** | `//!` headers on `state.rs` / `<entity>.rs` / `interlock.rs` | Intra-doc links to real enum variants + `const { assert! }` |
+| **Wire Framing, Endianness & Role Matrix** | `//!` header of `crates/<project>-adapter-*/src/codec.rs` | Co-located directly above `FRAME_BYTES_MAX` and codecs |
+| **Active Design Decisions ("Why X, not Y")** | `//! # Design Decisions` on owning module; `# Why:` in `Cargo.toml` | Reviewed and updated in the exact same diff as the code |
+| **Operator Recovery & Degraded Procedures** | `bins/*-ctl/src/cli.rs` `--help` / `after_help` + `Error` `Display` | Compiled into the production binary; tested via CLI contracts |
+
+- **Module headers (`//!`) & item docs (`///`):** every module begins with responsibility,
+  invariants, and *why* its boundary exists. Every `pub` item begins with a ~15-word summary line
+  plus `# Errors`, `# Panics`, and `# Invariants` sections where applicable, intra-doc bracket
+  links (`[`Type::method`]`) for every symbol mentioned, and `#[doc(inline)]` on deliberate
   facade exports.
-- **Timeless prose comments:** full sentences explaining *why* and physical/financial invariants
-  — never restating syntax, never commented-out code, and never historical refactoring notes or
-  rule citations (`// Moved from utils`, `// Phase 2`, `// Per §4.1`).
+- **Timeless inline `//` comments:** full sentences explaining *why*, physical/financial math, or
+  memory-ordering proofs (`// ORDERING: Release pairs with Acquire in ...`) — never restating
+  syntax, never commented-out code, and never historical refactoring notes or rule citations
+  (`// Moved from utils`, `// Phase 2`, `// Per §4.1`).
 - **Tracked `TODO(#123)` & unit constants:** bare `TODO`s and magic numbers are forbidden.
-- **Reachability gate:** every crate has a `README.md`; every document under `docs/` resolves
-  from `docs/index.md` with CI-verified relative links and updates in the same commit as code.
 
 ---
 
@@ -1146,14 +1180,16 @@ exhaustively tested domain code** (`L0 core` and `xtask` stop at the standard to
   memory allocators, or low-level lock-free concurrency primitives.
 - **Always hand-roll (with exhaustive tests):** domain types, state machines, generational
   arenas, safety interlocks, monetary/physical formulas, digest domain tags, and policies.
-- **Zero-compromise admission bar:** every direct dependency requires an ADR for foundational
-  crates, active upstream maintenance (zero unmaintained-crate waivers), permissive OSI license,
+- **Zero-compromise admission bar:** every direct dependency in root `Cargo.toml`
+  `[workspace.dependencies]` carries an inline `# Why: <purpose & rejected alternatives>` comment,
+  active upstream maintenance (zero unmaintained-crate waivers), permissive OSI license,
   `default-features = false` with minimal features, zero advisories, pinned MSRV compatibility,
   **zero duplicate crate versions in `Cargo.lock` (`multiple-versions = "deny"` in `deny.toml`)**,
   and zero unjustified C/`-sys` build scripts.
 - **Absolute zero workspace `unsafe`:** `#![forbid(unsafe_code)]` holds across every workspace
   crate without exception. Required OS/hardware FFI lives in an external, standalone wrapper
-  repository audited via `cargo-geiger`, Miri/ASan, and an ADR before admission.
+  repository audited via `cargo-geiger` and Miri/ASan, with the audit documented in `# Why:`
+  above its `[workspace.dependencies]` entry before admission.
 - **Locked reproducible builds & banned crates:** enforce `--locked` everywhere and pin CI
   actions by full commit SHA; run `cargo-deny`, `cargo-audit`, `cargo-machete`, `cargo-udeps`,
   and `cargo-geiger`. Ban `openssl`, `native-tls` (use `rustls`), `serde_yaml`, `lazy_static`
@@ -1163,8 +1199,9 @@ exhaustively tested domain code** (`L0 core` and `xtask` stop at the standard to
 
 ## 18. Runtime Performance and Mechanical Sympathy
 
-- **Design-time resource budgets:** sketch bandwidth and latency across **network -> disk ->
-  memory -> CPU** (weighted by frequency) in `docs/architecture.md` before implementation.
+- **In-code resource budgets:** document bandwidth and latency sketches across **network -> disk
+  -> memory -> CPU** (weighted by frequency) in each crate's `src/lib.rs` `//! # Resource Budget`
+  header before implementing hot paths.
 - **Contiguous batching & register-friendly loops:** amortize syscalls, `fsync`s, and cache
   misses via bounded batch processing over contiguous slices and `FixedArena` arrays rather than
   pointer-chasing nodes. Extract hot compute loops into standalone pure functions over slices and
@@ -1227,9 +1264,11 @@ exhaustively tested domain code** (`L0 core` and `xtask` stop at the standard to
   never breaks. Human `text` mode aligns fixed-width columns with explicit unit headers
   (`LATENCY_US`, `AMOUNT_USD`, `PRESSURE_KPA`), honors `NO_COLOR`, and disables ANSI/spinners
   automatically when `stdout` is not a TTY.
-- **Unit-qualified long-form flags:** every numeric/time/size flag carries its unit in the flag
-  name (`--timeout-ms`, `--limit-bytes`, `--max-batch-count` — never unitless `--timeout 500`).
-  Scripts, runbooks, and tests use long-form flags exclusively.
+- **Unit-qualified long-form flags & compiled operator recovery:** every numeric/time/size flag
+  carries its unit in the flag name (`--timeout-ms`, `--limit-bytes`, `--max-batch-count` — never
+  unitless `--timeout 500`). Scripts, CLI `--help` examples, and tests use long-form flags
+  exclusively. Degraded-mode, emergency-halt, and restore procedures ship compiled directly inside
+  `<project>-ctl` `--help` / `after_help` text and 3-part `Error` `Display` remediations.
 - **Mandatory `--dry-run` & target-bound confirmations:** every state-mutating or hardware-
   actuating command implements `--dry-run`, rendering the exact state diff and blast radius
   without side effects. High-consequence commands require typing the exact target ID
@@ -1245,28 +1284,31 @@ exhaustively tested domain code** (`L0 core` and `xtask` stop at the standard to
 
 ## 21. Governance
 
-- **Architecture Decision Records (ADRs):** cross-cutting architectural, protocol, authority,
-  storage, or dependency decisions require `docs/adr/NNNN-<slug>.md` (status, date, context,
-  decision, rejected alternatives, safety/compile-speed/performance impact, affected sections,
-  owner sign-off) indexed in `docs/adr/index.md`.
+- **In-code design decisions & Git ledger (zero external ADRs):** active architectural, protocol,
+  storage, authority, and dependency rationales — including rejected alternatives and safety/
+  performance trade-offs — live directly in the owning module's `//! # Design Decisions` header
+  (or `# Why:` in root `Cargo.toml`), updating in the same diff as the code. Historical evolution
+  lives in self-contained Git commit bodies (`git log` / `git blame`). Constitutional amendments
+  are owner-approved commits to `CONSTITUTION.md`.
 - **Change classes:**
 
 | Class | Scope | Mandatory Gate |
 | :--- | :--- | :--- |
-| Editorial | Docs clarity, glossary precision | `cargo xtask ci` docs/link gate + review |
+| Comment / Doc | `//!` or `///` clarity, intra-doc links, glossary | `cargo doc --document-private-items`, `cargo test --doc` + review |
 | Code | Feature, clean-cut refactor, bug fix | Full `cargo xtask ci`; class-immunity closure for bugs |
 | Configuration | Limits, endpoints, hardware calibration | Typed schema check, `--dry-run` diff, audit record, controlled restart |
-| Architecture | Layer, crate split/merge, store, authority, dep | Approved ADR + `arch-gate` detector update + owner sign-off |
-| Emergency | Active incident containment | Fail-safe halt/mitigation first; ADR + full tests within 24h or revert |
+| Architecture | Layer, crate split/merge, store, authority, dep | `//! # Design Decisions` / `# Why:` update + `arch-gate` update + owner sign-off |
+| Emergency | Active incident containment | Fail-safe halt/mitigation first; full tests + class immunity within 24h or revert |
 
 No change is both emergency and permanent.
 
 - **Commit discipline:** Conventional Commits (`type(scope): imperative summary`) with
-  self-contained commit bodies explaining *why* for `git blame`; one logical change per commit;
-  **never mix structural refactoring with behavior changes**; linear history.
+  self-contained commit bodies recording context, decision, and rejected alternatives for
+  `git blame`; one logical change per commit; **never mix structural refactoring with behavior
+  changes**; linear history.
 - **Definition of done:** workspace compiles warning-free; `cargo xtask ci` exits `0`; zero
-  `#[allow]` or `#[deprecated]` attributes; new behavior fails its test when removed; docs,
-  `docs/glossary.md`, and ADRs match code in the same commit.
+  `#[allow]` or `#[deprecated]` attributes; new behavior fails its test when removed; in-code
+  `//!` specs, `L0` `//! # Glossary`, and `///` docs match code in the same commit.
 - **Post-incident class immunity:** closing any bug or incident requires (1) a deterministic
   red-before-green regression test, (2) a full workspace sweep eliminating sibling instances, and
   (3) escalating prevention up the §14 enforcement hierarchy — encoding the invariant into a
@@ -1285,12 +1327,13 @@ blocks merge or compliance sign-off:
 
 1. **Gate evidence & zero waivers:** did `cargo xtask ci` exit `0` offline with zero warnings,
    zero `#[allow]`/`#[deprecated]` attributes, and zero debt or allowlist files?
-2. **Design-before-code:** do `docs/glossary.md`, `docs/invariants.md`, fault-containment
-   boundaries, state transition matrices, and resource budgets reflect the design?
-3. **Closed-world anatomy & zero `mod.rs`:** do root files/directories (including
-   `.cargo/config.toml`) and crate skeletons (`error.rs`, `codec.rs`, `step.rs`/`interlock.rs`,
-   `main.rs`/`cli.rs`/`output.rs`) match §1.2, with **zero `mod.rs` files anywhere** and zero
-   `build.rs` in `crates/*`?
+2. **In-code specification-first:** do `core/src/lib.rs` (`//! # Glossary`), crate `//! # Resource
+   Budget` headers, module `//! # Invariants` & `//! # Design Decisions`, and state transition
+   matrices compile cleanly under `cargo doc --no-deps --document-private-items` and
+   `cargo test --doc`?
+3. **Closed-world anatomy, zero external docs & zero `mod.rs`:** do root files/directories match
+   §1.2 (`README.md <= 50` lines, **zero `docs/` folder, zero `.md` files in subcrates**), with
+   mandatory layer skeletons, **zero `mod.rs` files anywhere**, and zero `build.rs` in `crates/*`?
 4. **`#![no_std]` zero-dep `L0` & zero-dep `xtask`:** does `L0 core` enforce `#![no_std]` with an
    empty `[dependencies]` table, and does `xtask` have zero external dependencies?
 5. **Concrete value-boundary Sans-IO & sibling DAG:** are `L2b` engines concrete non-generic
@@ -1350,11 +1393,12 @@ blocks merge or compliance sign-off:
 22. **Sub-second DX & 3-part diagnostics:** do `quick` (<= 3s) and `verify` (<= 30s) succeed
     offline from a clean clone, do failures print 3-part diagnostics, and do DST/fuzz failures
     emit a 1-command deterministic reproducer?
-23. **Operator CLI contract:** do CLIs follow `<bin> <noun> <verb>`, support `--output text|json`
-    on pure `stdout`, use unit-suffixed long flags, provide `--dry-run` on mutations, forbid
-    interlock-bypassing `--force`, and answer `--help`/`--version` in < 50ms with zero I/O?
-24. **Timeless docs & glossary alignment:** do `//!` and `///` docs explain *why* without
-    refactoring meta-comments, does every term match `docs/glossary.md`, and do all docs resolve
-    from `docs/index.md`?
+23. **Operator CLI contract & compiled recovery:** do CLIs follow `<bin> <noun> <verb>`, support
+    `--output text|json` on pure `stdout`, use unit-suffixed long flags, embed recovery steps in
+    `--help` and error remediations, provide `--dry-run` on mutations, forbid interlock-bypassing
+    `--force`, and answer `--help`/`--version` in < 50ms with zero I/O?
+24. **Compiler-checked in-code truth:** do `//!` and `///` docs explain *why* with valid
+    `[`intra::doc`]` links and zero refactoring meta-comments, and does every identifier match
+    `core/src/lib.rs` `//! # Glossary`?
 25. **Predictable placement:** would an engineer new to the repository predict the exact crate,
     folder, and filename of every item without searching?
