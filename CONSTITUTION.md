@@ -10,7 +10,7 @@
 
 ---
 
-## 0. Charter, Scope and Autonomous Convergence
+## 0. Charter, Application and Operational Protocols
 
 ### 0.1 Target critical systems
 
@@ -35,26 +35,37 @@ hardware destruction, mission failure, safety hazards, or security compromise:
 - **Zero silent exemptions:** a rule is never skipped because its rationale seems inconvenient.
   Any deviation is a defect fixed in code, or the constitution is amended first via an approved
   ADR (§19).
-- **Zero-ratchet steady state:** shrinking ratchet allowlists exist solely across intermediate
-  commits while migrating legacy code. A compliant codebase has **zero** allowlist entries.
+- **Zero-ratchet steady state:** a compliant codebase has **zero** ratchet allowlist entries and
+  no `ratchet.toml` file.
 
-### 0.3 Autonomous `/goal` and multi-round convergence protocol
+### 0.3 Operational protocols
 
-When an autonomous coding agent or engineering team transforms or extends a codebase under this
-constitution across multiple iterations or context compactions:
+This document governs four operational modes across human engineers, reviewers, and automated
+engineering systems:
 
-1. **Gate first:** build or update `xtask` and the executable `arch-gate` test suite (§13.1)
-   *before* mass refactoring, turning every constitutional violation into a mechanical red test.
-2. **Bottom-up topological order:** converge strictly from bottom to top — `L0 core` ->
-   `L1 ports` -> `L2a adapters` and `L2b engines` -> `L3 binaries` -> deterministic simulation,
-   fuzzing, crash tests, and docs — landing small, atomic, compiling commits so the workspace
-   is never left broken across session boundaries.
-3. **Objective completion proof:** neither an engineer nor an automated goal reviewer may issue a
-   `"done"` verdict without fresh command output in the final turn proving `cargo xtask ci`
-   exits `0` with zero warnings, zero skipped gates, and zero ratchet allowlist entries.
-4. **Timeless source (no meta-commentary):** never write refactoring history, migration phase
-   notes, or rule citations into code comments (`// Moved from utils.rs`, `// Phase 2 cleanup`,
-   `// Per Constitution §4.1`). Code comments explain domain invariants and rationale only.
+1. **Planning & design-before-code:** no production `.rs` code is written for a new system or
+   subsystem until five design specifications exist: (a) conservation and safety invariants,
+   (b) trust and fault-containment boundaries, (c) state-machine single-writer and transition
+   tables (§8), (d) network/disk/memory/CPU resource sketches (§16), and (e) exact crate
+   placement in the diamond DAG (§1.1).
+2. **Architectural & implementation decisions:** every design trade-off resolves strictly by
+   `Safety > Correctness > Determinism > Performance > Ergonomics`, enforced in order by
+   `Compile-Time Types > Compiler/Clippy Lints > Executable Arch-Gate > Code Review`.
+3. **Adversarial review & audit:** rubber-stamp approvals are forbidden. Reviews actively attempt
+   to falsify invariants, cite `[§X.Y] path:line`, state the concrete financial, physical, or
+   security failure mode, verify that tests fail when guarded logic is removed, and block merge
+   on any `"no"` in §20.
+4. **Full-codebase transformation & strangler ratchet:** converging an existing legacy codebase
+   never flips workspace-wide compile errors that blind test execution. Execute in strict order:
+   - *Lock behavior first:* capture observable behavior with characterization and golden tests.
+   - *Gate and baseline:* install `xtask` and `arch-gate` (§13.1) with a machine-checked
+     `ratchet.toml` enforcing `new_violations == 0` and strictly decreasing violation counts.
+   - *Bottom-up strangler migration:* refactor and graduate crates in topological order
+     (`L0 core` -> `L1 ports` -> `L2a adapters` and `L2b engines` -> `L3 bins/*`) in small,
+     atomic, compiling, test-green commits.
+   - *Ratchet extinction:* burn `ratchet.toml` to zero, delete `ratchet.toml`, and verify
+     `cargo xtask ci` exits `0` with zero warnings. Compliance is illegal while `ratchet.toml`
+     exists.
 
 ---
 
@@ -129,7 +140,8 @@ A strict DAG makes an illegal dependency a **Cargo build failure, not a review c
 ├── rustfmt.toml               # max_width = 100, edition = "2024"
 ├── clippy.toml                # function line, argument, complexity, and test-expect thresholds
 ├── deny.toml                  # cargo-deny license, advisory, ban, and source policy
-├── constitution.md            # normative architectural law
+├── CONSTITUTION.md            # sole normative architectural and code-quality law
+├── AGENTS.md                  # 3-line auto-binding pointer to CONSTITUTION.md (CLAUDE.md -> AGENTS.md)
 ├── bins/                      # L3 deployment composition roots (one crate per role)
 │   ├── <project>-controller/  # live daemon / hardware or ledger controller
 │   ├── <project>-cli/         # operator CLI (never links daemon runtime/network stack)
@@ -154,7 +166,10 @@ A strict DAG makes an illegal dependency a **Cargo build failure, not a review c
 - **Split by reason to change:** crate boundaries reflect independent lifecycles, failure blast
   radii, or external dependency isolation — never arbitrary line counts. Catch-all crates
   (`utils`, `common`, `helpers`, `shared`, `types`) are forbidden.
-- **Single repository:** one lockfile, one toolchain pin, atomic cross-crate refactors.
+- **Single repository & automatic discovery:** one lockfile, one toolchain pin, atomic
+  cross-crate refactors. `CONSTITUTION.md` is the sole normative law (rules are never duplicated
+  into secondary docs); root `AGENTS.md` (with `CLAUDE.md` symlinked to `AGENTS.md`) contains
+  only a 3-line directive binding automated tools and reviews to `CONSTITUTION.md` by default.
 
 ### 1.3 Binaries and feature isolation
 
@@ -317,6 +332,12 @@ symmetric sites marked `// Keep in sync with <path>`; the third use requires ext
 - **Positive invariants and explicit branches:** state conditions positively (`index < count`,
   never `!(index >= count)`). Break compound boolean expressions into explicit `match` tables or
   `if / else` branches so both positive (valid) and negative (invalid) spaces are visible.
+- **Deterministic collections & HashDoS boundary:** unordered `std::collections::HashMap` and
+  `HashSet` (`RandomState`) are **forbidden in `L0 core` and `L2b engines`** wherever iteration
+  order can affect emitted effects, reconciliation sequence, wire output, or state digests — use
+  `BTreeMap`, `BTreeSet`, sorted slices, or deterministic arena indices. At untrusted external
+  ingress (`L2a adapters`), use `BTreeMap` or DoS-resistant keyed SipHash (never unseeded
+  non-cryptographic fast hashers exposed to attacker-controlled keys).
 
 ### 4.2 Assertions versus operational errors
 
@@ -408,6 +429,11 @@ pub struct ActuationPermit {
 - **Fail-safe boot and hardware interlocks:** controllers boot into `Disarmed` / `Safe`. Moving
   money or energizing costly hardware requires three simultaneous proofs: (1) an active
   monotonic watchdog lease, (2) a clear interlock state, and (3) a consumed capability token.
+- **Fault-containment zones & graded degradation:** controllers enforce explicit blast-radius
+  isolation across operating modes (`Nominal -> Degraded -> SafeHold -> EmergencyHalt`). Faults
+  in non-essential subsystems (telemetry sinks, reporting, or an isolated peer/entity) shed
+  non-critical load, block new risk, and stabilize active actuators or positions — **never**
+  crashing or halting the primary control loop or healthy peers.
 - **OS-backed process authority:** file locks, Unix domain sockets, and hardware device handles
   live in owner-only (`0700`) directories enforced by OS permissions.
 - **Cryptographically bound operator confirmations:** dangerous manual actions bind to a
@@ -472,6 +498,11 @@ pub struct ActuationPermit {
   `MillidegreesCelsius`). Raw floating-point sensor readings validate `is_finite()` and physical
   range bounds at adapter ingress before converting into scaled fixed-point or bounded domain
   newtypes.
+- **Ingress freshness & slew-rate plausibility:** syntactically valid sensor, telemetry, and
+  market/pricing inputs must validate **monotonic freshness**
+  (`now_mono - sample_mono <= staleness_max`) **and** physical/domain slew-rate plausibility
+  (`|delta| / dt <= slew_rate_max`) before entering state machines. Stale or physically
+  implausible samples reject into degraded/quarantine handling rather than driving decisions.
 - **No silent `as` casts or unchecked `[]`:** numeric conversions use lossless `From` or checked
   `TryFrom`. Slice/vector indexing on untrusted or computed indices uses `.get(i)`.
 - **Deterministic injected time:** standardize on one datetime crate; store and transmit UTC
@@ -521,6 +552,11 @@ pub fn transition(
   unhandled fault transitions hardware/execution immediately into deterministic `FailSafe`/`Halt`.
 - **Granular vs global halt:** per-entity quarantine blocks (cleared only by reconciliation) are
   separate from global emergency halt interlocks.
+- **Flight-recorder deterministic replay:** because `L0 core` and `L2b engines` are synchronous
+  Sans-IO step machines driven solely by sequenced events and monotonic timestamps, engines
+  journal sequenced inbound events so `bins/<project>-replay` can replay any production session,
+  near-miss, or incident offline **bit-for-bit**, asserting identical state digests and emitted
+  effects.
 
 ---
 
@@ -573,10 +609,13 @@ pub fn transition(
 
 ### 10.2 Framed protocols and peer authority
 
-- **Bounded length-prefixed framing:** frames follow `version || u32_be_len || payload` (plus
-  checksum/MAC where transport is untrusted), enforce a hard `frame_bytes_max` cap before
-  allocating, process one request and one response per frame in deterministic order, and reject
-  truncated frames or trailing bytes.
+- **Bounded length-prefixed framing & explicit endianness:** frames follow
+  `version || u32_be_len || payload` (plus checksum/MAC where transport is untrusted), enforce a
+  hard `frame_bytes_max` cap before allocating, verify frame integrity *before* parsing variable
+  fields, process one request and one response per frame in deterministic order, and reject
+  truncated frames or trailing bytes. Every multi-byte binary wire or hardware-bus field declares
+  endianness explicitly (`from_be_bytes`/`to_be_bytes` or `from_le_bytes`/`to_le_bytes`);
+  host-endian binary casts are forbidden.
 - **Bounded decoders:** JSON/structured decoders enforce both byte-length and nesting-depth caps.
 - **Monotonic relative deadlines:** requests carry `ttl_ms` relative to ingress monotonic time —
   never absolute wall-clock timestamps vulnerable to NTP/PTP jumps.
@@ -643,10 +682,13 @@ pub fn transition(
   worker threads are forbidden and detected in release builds via a thread-local flag set in the
   runtime's `on_thread_start` hook (never `Handle::try_current()`, which succeeds inside
   `spawn_blocking`).
-- **Lock and cancellation safety:** synchronous locks are never held across `.await`
+- **Lock, atomic, and cancellation safety:** synchronous locks are never held across `.await`
   (`clippy::await_holding_lock = "deny"`). Where adapter locks exist, lock ordering is
-  documented and acyclic. Every `select!` branch is provably cancel-safe or persists state prior
-  to `.await`. Every I/O call and shutdown phase carries an explicit monotonic timeout.
+  documented and acyclic. `Ordering::Relaxed` atomics are forbidden except on passive monotonic
+  telemetry counters that never gate control flow or memory visibility (preventing ARM64 weak-
+  memory races); synchronization atomics use `SeqCst` or documented `Acquire`/`Release` pairs
+  naming the guarded invariant. Every `select!` branch is provably cancel-safe or persists state
+  prior to `.await`. Every I/O call and shutdown phase carries an explicit monotonic timeout.
 - **Structured concurrency:** every background thread or task is named, owned by a supervisor
   handle or `JoinSet`, and joined on shutdown. Fire-and-forget spawning is forbidden.
 - **Phased fail-safe shutdown:** `Running -> DrainingCriticalOnly -> SafeDisarmAndFlush ->
@@ -745,7 +787,7 @@ pub fn transition(
 ## 13. Lints, Formatting, `xtask` and Architecture Gates
 
 - **Enforcement hierarchy:** compile-time types and typestates first, compiler/Clippy lints
-  second, executable `arch-gate` tests third, human/agent review last.
+  second, executable `arch-gate` tests third, code review last.
 - **Pinned toolchain & formatting:** `rust-toolchain.toml` pins the exact compiler version.
   `rustfmt.toml` enforces 4-space indentation and `max_width = 100` via `cargo fmt --check`.
 - **Single gate runner:** `cargo xtask` is the **sole** automation entry point (`quick`, `ci`,
@@ -813,16 +855,19 @@ CI on everything the type system alone cannot express:
 
 1. **Diamond DAG & sibling isolation:** verifies `L0 -> L1 -> (L2a || L2b) -> L3` and proves
    zero edges exist between any `*-adapter-*` and `*-engine-*` crate.
-2. **Layer purity & Sans-IO enforcement:** proves `L0 core` and `L2b engines` import zero async
-   runtimes (`tokio`, `async-std`), network/DB drivers, filesystem I/O, or wall-clock APIs, and
-   that `L0`/`L1` public APIs expose zero third-party types.
+2. **Layer purity, determinism & Sans-IO enforcement:** proves `L0 core` and `L2b engines`
+   import zero async runtimes (`tokio`, `async-std`), network/DB drivers, filesystem I/O,
+   wall-clock APIs, or unordered `std::collections::{HashMap, HashSet}`, and that `L0`/`L1`
+   public APIs expose zero third-party types.
 3. **Module & export layout:** enforces `mod.rs` ban in `src/` (outside `tests/mod.rs`), bans
    `src/tests.rs`, bans `prelude` modules and `pub use *`, and checks §3 file, function,
    module-root, depth, parameter, and 12-entry directory ceilings.
 4. **Forbidden constructs:** bans `unsafe`, direct/mutual recursion in production modules,
    `unbounded_channel`, `Arc<Mutex<...>>` / `Arc<RwLock<...>>` in `core` and `engines`,
-   unannotated `Result` discards, `println!`/`eprintln!` outside CLI output adapters,
-   `std::env::var` outside `bins/*`, `.proptest-regressions` files, and historical meta-comments.
+   undocumented `Ordering::Relaxed`, shell-interpolated subprocesses (`sh -c`), unannotated
+   `Result` discards, `println!`/`eprintln!` outside CLI output adapters, `std::env::var` outside
+   `bins/*`, `.proptest-regressions` files, historical meta-comments, and any lingering
+   `ratchet.toml` when claiming full compliance.
 5. **Live-needle self-tests:** every `arch-gate` rule includes a unit test feeding a synthetic
    violation fixture to prove the detector still fires after refactors.
 
@@ -834,7 +879,7 @@ CI on everything the type system alone cannot express:
 | Lane | Trigger | Mandatory Checks |
 | :--- | :--- | :--- |
 | `quick` | Inner loop | `fmt --check`, per-binary `clippy -D warnings`, `arch-gate`, targeted `nextest` |
-| `ci` | Every PR & `/goal` exit | Full per-binary `clippy -D warnings`, `nextest`, `arch-gate` + live-needle self-tests, `trybuild` capability compile-fail proofs, DST (>= 256 seeds), `assert_zero_alloc` hot-path checks, Miri on pure `L0 core` & `L2b engines`, `kill -9` crash matrix, golden wire/hash fixtures, `cargo-public-api` diff, diff `cargo-mutants`, coverage floors, fuzz smoke iterations, docs reachability/link gate, `cargo-deny`, `cargo-machete` |
+| `ci` | Every PR / merge | Full per-binary `clippy -D warnings`, `nextest`, `arch-gate` + live-needle self-tests, `trybuild` capability compile-fail proofs, DST (>= 256 seeds) + flight-recorder replay determinism, `assert_zero_alloc` hot-path checks, Miri on pure `L0 core` & `L2b engines`, `kill -9` crash matrix, golden wire/hash fixtures, `cargo-public-api` diff, diff `cargo-mutants`, coverage floors, fuzz smoke iterations, docs reachability/link gate, `cargo-deny`, `cargo-machete` |
 | `nightly` | Scheduled nightly | Full `cargo-mutants`, `kani` formal proofs on `L0 core`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom concurrency models on adapter primitives, `cargo hack --feature-powerset`, instruction-count benchmark regression gate, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
 | `contract` | Scheduled / operator | Read-only external system/hardware contract probes (mutating probes operator-triggered only) |
 | `release` | Signed tag | Full `ci` + `nightly` verification, latency/instruction budget verification, reproducible `--locked` build, signed artifacts & SBOM |
@@ -848,9 +893,10 @@ CI on everything the type system alone cannot express:
 - **Public item docs (`///`):** begin with a single-line summary (~15 words), followed by usage
   context and canonical `# Errors` and `# Panics` sections wherever applicable. Deliberate facade
   re-exports carry `#[doc(inline)]`.
-- **High-signal comments:** write complete sentences explaining *why* and domain math/hardware
-  constraints — never restating *what* the syntax already says, never leaving commented-out code,
-  and never embedding stale review IDs or refactoring meta-history (§0.3).
+- **High-signal timeless comments:** write complete sentences explaining *why* and domain
+  math/hardware constraints — never restating *what* the syntax already says, never leaving
+  commented-out code, and never embedding stale ticket IDs, refactoring history, migration phases,
+  or rule citations (`// Moved from utils.rs`, `// Phase 2`, `// Per §4.1`).
 - **Tracked work & named constants:** every `TODO` cites an issue (`TODO(#123): ...`). Magic
   numbers are forbidden; promote them to unit-suffixed constants with rationale comments.
 - **Gated living docs:** every crate has a `README.md` (responsibility, architecture layer, key
@@ -934,6 +980,11 @@ party crate -> small, fully tested domain code**.
   environment variables or CLI flags** (load from `0600` files, OS keyrings, or HSMs). Enforce
   redaction across JSON serializers, error chains, `tracing` visitors, and the process panic
   hook — each proven by a secret-canary injection test.
+- **Constant-time verification & OS boundary hardening:** verify MACs, digests, signatures, and
+  auth tokens strictly in constant time (`ConstantTimeEq`, never `==`). Canonicalize and jail
+  all filesystem paths inside an approved root directory, and spawn external processes strictly
+  with explicit argument vectors (`Command::new(bin).args([...])`), forbidding shell
+  interpolation (`sh -c`).
 - **Logs are never authority:** operational decisions and recovery reconstruct strictly from
   durable verified state (§9), never from log streams.
 
@@ -961,64 +1012,77 @@ No change is both emergency and permanent.
   self-contained commit bodies explaining *why* for `git blame`; one logical change per commit;
   **never mix structural refactoring with behavior changes**; short-lived branches; squash or
   linear fast-forward merges.
-- **Definition of done:** workspace compiles warning-free; `cargo xtask ci` exits `0`; zero
-  ratchet allowlist entries, raised size ceilings, or `#[allow]` attributes; new behavior fails
-  its test when removed; bug fixes prove red-before-green and sweep the defect class; docs and
-  ADRs match code in the same commit.
+- **Definition of done:** workspace compiles warning-free; `cargo xtask ci` exits `0`;
+  `ratchet.toml` is absent and zero raised size ceilings or `#[allow]` attributes exist; new
+  behavior fails its test when removed; docs and ADRs match code in the same commit.
+- **Post-incident class immunity:** closing any bug or incident requires (1) a red-before-green
+  regression test, (2) a full workspace sweep eliminating sibling instances, and (3) escalating
+  prevention up the enforcement hierarchy — encoding the invariant as a compile-time
+  type/typestate, a lint, or a new `arch-gate` rule with a live-needle self-test whenever
+  structurally expressible — so the defect class can never compile again.
 - **Operational cadence:** monthly reviewed dependency batch, monthly pinned-toolchain upgrade
   through full `nightly` gate, quarterly architecture & `cargo-geiger` audit, periodic backup-
   restore and emergency-halt drill.
 
 ---
 
-## 20. Review and Autonomous `/goal` Completion Checklist
+## 20. Review Checklist
 
-Every pull request reviewer — and any autonomous `/goal` verification pass — evaluates all 18
-questions. Any **"no"** blocks completion (`"continue"`):
+Every pull request review and codebase compliance audit evaluates all 20 questions. Any **"no"**
+blocks merge or compliance sign-off:
 
-1. **Gate evidence:** did `cargo xtask ci` run cleanly to exit code `0` in the current state with
-   zero warnings and zero ratchet allowlist entries?
-2. **Sibling DAG:** are `L0 core` and `L2b engines` 100% pure/Sans-IO (zero async, zero I/O, zero
-   wall clock), and are `adapters` and `engines` completely isolated from importing one another?
-3. **Zero leaked types & single path:** do `core` and `ports` expose zero third-party types, and
+1. **Gate evidence:** did `cargo xtask ci` exit `0` in the current tree with zero warnings and no
+   `ratchet.toml` or allowlist pins?
+2. **Design-before-code:** for new subsystems, are invariants, fault-containment boundaries,
+   transition tables, and resource sketches documented?
+3. **Sibling DAG & Sans-IO purity:** are `L0 core` and `L2b engines` 100% synchronous and pure
+   (zero async, zero I/O, zero wall clock, zero unordered `HashMap`/`HashSet`), and are
+   `adapters` and `engines` strictly isolated from importing one another?
+4. **Zero leaked types & single path:** do `core` and `ports` expose zero third-party types, and
    is every `pub` item reachable through exactly one canonical path (no preludes, no glob
    re-exports, no compatibility shims)?
-4. **File & module discipline:** is `src/**/mod.rs` absent (outside `tests/mod.rs`), is every
-   module named for domain meaning (no `utils`/`common`/`helpers`/`types`), and does every file,
-   function (<= 80 lines), root (<= 100 lines), and directory (<= 12 entries) meet §3 ceilings?
-5. **Bounded execution:** is recursion completely absent, and does every loop, queue, channel,
+5. **File & module discipline:** is `src/**/mod.rs` absent (outside `tests/mod.rs`), is every
+   module named for domain meaning (no `utils`/`common`/`helpers`/`types`), and does every file
+   (<= 500), function (<= 80), root (<= 100), and directory (<= 12) meet §3 ceilings?
+6. **Bounded execution:** is recursion completely absent, and does every loop, queue, channel,
    cache, batch, and decoded collection enforce an explicit upper bound?
-6. **Assertions & error split:** do operational errors return exhaustive typed `Result`s (zero
+7. **Assertions & error split:** do operational errors return exhaustive typed `Result`s (zero
    silent discards, zero `unwrap`/`expect` in libraries), while internal invariant checks use
    release-active pair `assert!` and `const { assert!(...) }`?
-7. **Compile-time authority & typestates:** are dangerous actions and hardware/capital
-   transitions guarded by typestates, active monotonic watchdogs, and value-consumed capability
-   tokens backed by `trybuild` compile-fail tests?
-8. **Exact numerics & dimensional safety:** are `f32`/`f64` and `usize` excluded from money,
-   control decisions, storage, and wire models; are money, SI physical units, `Index`, `Count`,
-   and `SizeBytes` strongly typed with checked arithmetic and big-endian unit names?
-9. **State-machine rigor:** does every lifecycle state have one writer, a tested transition table
-   (positive + negative edges), sealed terminals (`supersedes_id`), first-class `Ambiguous`
-   handling, persist-before-effect ordering, and cold-start reconciliation?
-10. **Storage & tamper integrity:** are transactions short and non-suspending, append-only tables
-    trigger/checksum-protected, durability settings test-verified, and hash chains domain-
-    separated and verified at startup?
-11. **Two-plane memory & single-owner state:** are hot `core`/`engine` paths zero-allocation
+8. **Compile-time authority & graded interlocks:** are dangerous actions guarded by typestates,
+   active monotonic watchdogs, and value-consumed capability tokens (`trybuild`-tested), with
+   blast-radius isolation (`Nominal -> Degraded -> SafeHold -> EmergencyHalt`)?
+9. **Exact numerics, units & feed plausibility:** are `f32`/`f64` and `usize` excluded from
+   money, control decisions, storage, and wire models; are money, SI physical units, `Index`,
+   `Count`, and `SizeBytes` strongly typed with big-endian unit names; and do external feeds
+   enforce freshness and slew-rate plausibility?
+10. **State-machine rigor & flight-recorder replay:** does every lifecycle state have one writer,
+    a tested transition matrix (positive + negative edges), sealed terminals (`supersedes_id`),
+    first-class `Ambiguous` handling, persist-before-effect ordering, cold-start reconciliation,
+    and bit-exact offline replayability in `<project>-replay`?
+11. **Storage & tamper integrity:** are transactions short and non-suspending, append-only tables
+    trigger/checksum-protected, durability settings test-verified, and explicit-endianness frames
+    and domain-separated hash chains verified at startup?
+12. **Two-plane memory & single-owner state:** are hot `core`/`engine` paths zero-allocation
     (`assert_zero_alloc`), free of `Arc<Mutex<T>>` state soup, and paced by bounded batch drains
     with priority halt lanes?
-12. **Edge async safety:** are async worker threads protected by the release-mode blocking guard,
-    free of locks across `.await`, bounded by timeouts, cancel-safe in `select!`, and wired into
-    phased fail-safe shutdown?
-13. **Zero `unsafe` & clean supply chain:** is `#![forbid(unsafe_code)]` active across every
+13. **Edge async & ARM64 atomic safety:** are async workers protected by the release-mode
+    blocking guard, free of locks across `.await`, bounded by timeouts, cancel-safe in `select!`,
+    free of control-flow `Ordering::Relaxed`, and wired into phased fail-safe shutdown?
+14. **Zero `unsafe` & clean supply chain:** is `#![forbid(unsafe_code)]` active across every
     workspace crate, `--locked` enforced, banned crates absent, and `cargo-deny`/`machete` green?
-14. **Test quality & DST:** does every test fail if the guarded behavior is removed, run
+15. **Test quality & DST:** does every test fail if the guarded behavior is removed, run
     deterministically without `sleep`, cover positive and negative space, and pass Deterministic
     Simulation Testing and `kill -9` crash recovery?
-15. **Bug-fix closure:** if fixing a bug, was the test proven red before the fix, and was the
-    entire workspace swept for sibling occurrences of the same bug class?
-16. **Redaction & secret hygiene:** are secrets zeroizing, absent from env vars/CLI args, and
-    proven redacted across logs, errors, spans, and panics by canary tests?
-17. **Timeless docs & hygiene:** do module `//!` and item `///` docs explain *why*, are all docs
-    linked from `docs/index.md`, and is the code free of refactoring meta-comments?
-18. **Predictable placement:** would an engineer new to the repository predict the exact crate,
+16. **Class-immunity bug closure:** if fixing a bug, was the test proven red first, was the
+    workspace swept for siblings, and was prevention escalated into a type, lint, or `arch-gate`
+    rule wherever structurally expressible?
+17. **Side-channel, OS & secret hygiene:** are secrets zeroizing and absent from env vars/CLI
+    args, MACs/tokens checked in constant time, paths jailed, `sh -c` absent, and redaction
+    proven across logs, errors, spans, and panics by canary tests?
+18. **HashDoS resistance:** do untrusted external ingress maps use `BTreeMap` or keyed DoS-
+    resistant hashing rather than unseeded fast hashers?
+19. **Timeless docs & hygiene:** do `//!` and `///` docs explain *why*, are all docs linked from
+    `docs/index.md`, and is the tree free of historical refactoring meta-comments?
+20. **Predictable placement:** would an engineer new to the repository predict the exact crate,
     directory, and filename of every item added or modified?
