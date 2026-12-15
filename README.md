@@ -1,8 +1,8 @@
 # Critical-Systems Rust Codebase Constitution
 
-**[CONSTITUTION.md](./CONSTITUTION.md)** is a single-file, uncompromising architectural, safety, craft, and code-quality law for mission-critical Rust codebases — systems where defects lose capital, destroy costly hardware, compromise defense or mission outcomes, endanger safety, or break cryptographic custody.
+**[CONSTITUTION.md](./CONSTITUTION.md)** is a single-file, uncompromising architecture, safety, compile-speed, extensibility, and code-quality law for mission-critical Rust codebases — systems where defects lose capital, destroy costly hardware, compromise defense or mission outcomes, endanger safety, or break cryptographic custody.
 
-It makes **zero compromises for legacy convenience**: zero `#[deprecated]` shims, zero migration debt ratchets, zero silent error discards, zero flaky-test quarantines, and zero vague naming. You drop **one file** (`CONSTITUTION.md`) into a repository, and every plan, decision, review, and full-codebase rewrite converges onto one deterministic, compiler- and gate-enforced standard.
+It makes **zero compromises for legacy convenience**: zero `#[deprecated]` shims, zero migration debt ratchets, zero silent error discards, zero flaky-test quarantines, zero `mod.rs` files, and zero vague naming. Drop **one file** (`CONSTITUTION.md`) into a repository, and every architectural plan, engineering trade-off, code review, and clean-slate codebase rewrite converges onto one deterministic, compiler- and gate-enforced standard.
 
 ---
 
@@ -21,18 +21,19 @@ It makes **zero compromises for legacy convenience**: zero `#[deprecated]` shims
 | Pillar | Architectural Law |
 | :--- | :--- |
 | **Priority Hierarchy** | `Safety > Correctness > Determinism > Performance > Developer & Operator Experience` |
-| **Zero-Dep `L0` & Sibling DAG (§1.1)** | `L0 core` has **zero external crates** (`core`/`alloc`/`std` only); `L0`/`L1`/`L2b` have zero proc-macros and zero async; `L2a adapters` and `L2b engines` are strictly isolated siblings |
-| **Closed-World Anatomy (§1.2)** | Exact root file/folder whitelist + predictable crate skeletons (`error.rs`, adapter `codec.rs`/`driver.rs`, engine `step.rs`/`interlock.rs`, binary `main.rs`/`cli.rs`/`output.rs`) |
-| **Formal Naming Grammar (§2)** | Hard ban on weasel/OOP words (`utils`, `common`, `manager`, `handler`, `service`, `data`, `v2`), ubiquitous 1-word glossary, singular/plural law, lexical symmetry, big-endian unit suffixes |
-| **Tight Physical Budgets (§3)** | `src/**/mod.rs` banned (except `tests/mod.rs`), single public path per item, `fn <= 80` lines, `main.rs <= 50`, `root <= 100`, `file <= 500`, `100` cols, `dir <= 12` entries |
-| **NASA / TigerStyle Safety (§4)** | Zero recursion, explicit upper bounds on every loop/queue/collection, `"push ifs up and fors down"`, unordered `HashMap`/`HashSet` banned in `core`/`engines`, operational `Result` vs release pair `assert!` |
-| **Authority & Interlocks (§5)** | Unforgeable value-consumed capability permits, typestate lifecycles, monotonic dead-man watchdogs, graded blast-radius isolation (`Nominal -> Degraded -> SafeHold -> EmergencyHalt`) |
-| **Numerics & Physics (§7)** | Fixed-width integers (no `usize` on models/wire), checked arithmetic everywhere, exact decimal money, SI physical unit newtypes, `Index`/`Count`/`SizeBytes`, sensor freshness & slew-rate checks |
-| **Flight-Recorder Replay (§8–§9)** | Single-writer persisted transition tables, first-class `Ambiguous` reconciliation, sequenced inbound event journaling for bit-exact offline incident replay in `<project>-replay` |
-| **Two-Plane Memory (§11)** | Zero per-tick heap allocations on `core`/`engine` hot paths (`assert_zero_alloc`), pre-sized adapter buffers, zero `Arc<Mutex<T>>` state soup, paced batch drains, ARM64-safe atomics |
-| **Clean-Cut Evolution (§15, §17)** | `#![forbid(unsafe_code)]`, `multiple-versions = "deny"`, zero `#[deprecated]` shims or V1/V2 runtime branches (state upgrades run offline via `bins/<project>-migrate`) |
-| **DX & Operator CLI (§19)** | Offline `cargo xtask quick` <= 10s (<= 2s kernel rebuilds), 3-part compiler-grade diagnostics, 1-command seed replay, `<bin> <noun> <verb>`, `--output text\|json`, unit flags, `--dry-run`, < 50ms `--help` |
-| **Hermetic Verification (§12–§13)** | Self-tested `arch-gate`, Deterministic Simulation Testing (DST), `kani` formal proofs, `trybuild` token proofs, Miri, `cargo-mutants`, fuzzing, `kill -9` crash matrix |
+| **`#![no_std]` Zero-Dep `L0` & Concrete Sans-IO (§1.1)** | `L0 core` enforces `#![no_std]` (+ `alloc`) with **zero external crates**; `L2b` engines are **concrete non-generic structs** (`step(now, event, &mut outbox)`) with zero proc-macros, zero async, and strict sibling isolation from `L2a adapters` |
+| **Closed-World Anatomy & Zero `mod.rs` (§1.2, §2.1)** | Exact root file/folder whitelist (including static `.cargo/config.toml`), **zero `mod.rs` anywhere in the repo**, zero `build.rs` in libraries, zero-dep `xtask`, and fixed layer skeletons (`error.rs`, `codec.rs`, `step.rs`, `interlock.rs`, `main.rs`/`cli.rs`/`output.rs`) |
+| **Sub-Second Compile Speed (§1.4, §4.4, §12)** | Wide/shallow DAG (`depth <= 4`), max **1** `tests/it.rs` binary per crate, de-monomorphized inner functions, `line-tables-only` + `opt-level = 2` on `"*"` deps, static `mold`/`wild`/`lld` linker, 3-tier `quick` (<= 3s) / `verify` (<= 30s) / `ci` loops |
+| **Formal Naming Grammar (§2.4)** | Hard ban on 20 weasel/OOP words (`utils`, `common`, `manager`, `handler`, `service`, `data`, `v2`), ubiquitous 1-word glossary, singular/plural grammar, lexical character symmetry, big-endian unit suffixes |
+| **Tight Physical Budgets (§3)** | Single public path per item, `fn <= 80` lines, `main.rs <= 50`, `root <= 100`, `file <= 500`, `crate <= 12,000`, `100` cols, `dir <= 12` entries, `params <= 5`, `complexity <= 15` |
+| **NASA / TigerStyle Safety (§4, §6)** | Zero recursion, explicit bounds on every loop/queue/collection, `"push ifs up and fors down"`, unordered `HashMap`/`HashSet` banned in `core`/`engines`, zero-macro `Error` blueprint, operational `Result` vs release pair `assert!` |
+| **Authority & Graded Interlocks (§5)** | Unforgeable value-consumed capability permits, typestate lifecycles, monotonic dead-man watchdogs, blast-radius isolation (`Nominal -> Degraded -> SafeHold -> EmergencyHalt`) |
+| **Checked Math & Physics (§7)** | Fixed-width integers, no `core::ops::Add` on domain quantities (`try_add` + slice iterator combinators), exact decimal money, SI physical unit newtypes, `Index`/`Count`/`SizeBytes`, sensor freshness & slew-rate checks |
+| **Flight-Recorder Replay (§8–§9)** | Single-writer persisted transition matrices, first-class `Ambiguous` reconciliation, sequenced inbound event journaling for bit-exact offline incident replay in `<project>-replay` |
+| **Generational Arenas & Memory (§11)** | Zero per-tick heap allocations on hot paths (`assert_zero_alloc`) over contiguous pre-allocated `FixedArena<T>` + 64-bit ABA-safe `SlotId` handles, zero `Arc<Mutex<T>>` state soup, ARM64-safe atomics |
+| **10-Year Extensibility (§15, §17)** | `#![forbid(unsafe_code)]`, `multiple-versions = "deny"`, closed exhaustive `enum` safety algebra + open adapter edge seams, zero `#[deprecated]` shims (offline state upgrades via `bins/<project>-migrate`) |
+| **DX & Operator CLI (§20)** | 3-part compiler-grade diagnostics, 1-command seed/journal replay, `<bin> <noun> <verb>`, `--output text\|json` on pure `stdout`, unit-suffixed long flags, mandatory `--dry-run`, < 50ms zero-I/O `--help` |
+| **Hermetic Verification (§13–§14)** | `< 100ms` self-tested `arch-gate`, Deterministic Simulation Testing (DST), `kani` formal proofs, `trybuild` token proofs, Miri, `cargo-mutants`, `cargo llvm-lines`, fuzzing, `kill -9` crash matrix |
 
 ---
 
@@ -46,7 +47,7 @@ cp /path/to/CONSTITUTION.md ./CONSTITUTION.md
 cat > AGENTS.md << 'EOF'
 # Repository Law
 All architecture, planning, code changes, refactoring, and reviews in this repository are strictly governed by `./CONSTITUTION.md`.
-Read `./CONSTITUTION.md` before planning, writing, or reviewing code; resolve every decision by its §0.3 protocols and reject any change that violates §21.
+Read `./CONSTITUTION.md` before planning, writing, or reviewing code; resolve every decision by its §0.3 protocols and reject any change that violates §22.
 EOF
 
 ln -sf AGENTS.md CLAUDE.md
@@ -60,27 +61,27 @@ ln -sf AGENTS.md CLAUDE.md
 
 ### 1. Greenfield System or Subsystem Design (`§0.3.1` Design-Before-Code)
 ```text
-Read CONSTITUTION.md. Before writing any .rs implementation files for <system/feature>, execute the §0.3.1 Planning & Design-Before-Code Protocol: produce the ubiquitous glossary entries (docs/glossary.md), conservation and safety invariants (docs/invariants.md), trust and fault-containment boundaries, state-machine single-writer and transition tables (§8), network/disk/memory/CPU resource sketches (§16), and exact crate and file placement in the §1.2 closed-world anatomy.
+Read CONSTITUTION.md. Before writing any .rs implementation files for <system/feature>, execute the §0.3.1 Planning & Design-Before-Code Protocol: produce the ubiquitous glossary entries (docs/glossary.md), conservation and safety invariants (docs/invariants.md), trust and fault-containment boundaries, state-machine single-writer and transition tables (§8), network/disk/memory/CPU resource sketches (§18), and exact crate and file placement in the §1.2 closed-world anatomy.
 ```
 
 ### 2. Full-Control Clean-Slate Codebase Convergence (`§0.3.4` Zero-Compromise Rewrite)
 ```text
 Bring this repository into 100% uncompromising compliance with CONSTITUTION.md following the §0.3.4 Clean-Slate Codebase Convergence Protocol:
 1. Extract the domain glossary (docs/glossary.md), conservation/safety invariants (docs/invariants.md), state-machine transition matrices, and black-box golden test vectors from the existing codebase.
-2. Establish xtask and the self-tested arch-gate suite (§13.1) so every structural, naming, DAG, and ceiling rule is mechanically enforced.
-3. Rebuild cleanly bottom-up (zero-dependency L0 core -> L1 ports -> isolated siblings L2a adapters and L2b engines -> L3 bins/*) in the exact §1.2 file anatomy, replacing non-compliant legacy code outright without compatibility shims, deprecations, or allowlists.
-4. Do not stop until `cargo xtask ci` exits 0 offline with zero warnings and all 22 items in §21 are provably "yes".
+2. Establish zero-dependency xtask and the self-tested arch-gate suite (§14.1) alongside static .cargo/config.toml and §12.2 profiles so compile speed and every structural, naming, DAG, and ceiling rule are mechanically enforced.
+3. Rebuild cleanly bottom-up (#![no_std] zero-dependency L0 core -> L1 ports -> isolated siblings L2a adapters and concrete value-boundary L2b engines -> L3 bins/*) in the exact §1.2 file anatomy (zero mod.rs, single tests/it.rs per crate), replacing non-compliant legacy code outright without compatibility shims, deprecations, or allowlists.
+4. Do not stop until `cargo xtask ci` exits 0 offline with zero warnings and all 25 items in §22 are provably "yes".
 ```
 
-### 3. Adversarial PR, Architecture & Security Audit (`§0.3.3` & `§21`)
+### 3. Adversarial PR, Architecture & Security Audit (`§0.3.3` & `§22`)
 ```text
-Conduct an adversarial audit of <PR / crate / repository> strictly against CONSTITUTION.md (§0.3.3 and §21). Do not rubber-stamp. Actively attempt to falsify invariants, check for banned weasel words, verify closed-world file placement, confirm tests fail when guarded behavior is removed, and report every violation as `[§X.Y] path:line — failure mode — required fix`. Conclude with an evidence-backed pass/block table across all 22 items in §21.
+Conduct an adversarial audit of <PR / crate / repository> strictly against CONSTITUTION.md (§0.3.3 and §22). Do not rubber-stamp. Actively attempt to falsify invariants, check for banned weasel words and monomorphization bloat, verify closed-world file placement and zero mod.rs, confirm tests fail when guarded behavior is removed, and report every violation as `[§X.Y] path:line — failure mode — required fix`. Conclude with an evidence-backed pass/block table across all 25 items in §22.
 ```
 
-### 4. Post-Incident Class-Immunity Hardening (`§20`)
+### 4. Post-Incident Class-Immunity Hardening (`§21`)
 ```text
-Close defect <issue/incident> under CONSTITUTION.md §20 Post-Incident Class Immunity:
+Close defect <issue/incident> under CONSTITUTION.md §21 Post-Incident Class Immunity:
 1. Reproduce the failure with a deterministic red-before-green regression test.
 2. Fix the defect and sweep the entire workspace for sibling occurrences of the same defect class.
-3. Escalate prevention up the §13 enforcement hierarchy by encoding the invariant into a compile-time type/typestate, a lint, or a new self-tested arch-gate rule so this defect class can never compile again.
+3. Escalate prevention up the §14 enforcement hierarchy by encoding the invariant into a compile-time type/typestate, a lint, or a new self-tested arch-gate rule so this defect class can never compile again.
 ```
