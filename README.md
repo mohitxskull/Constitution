@@ -2,7 +2,7 @@
 
 **[CONSTITUTION.md](./CONSTITUTION.md)** is a single-file, uncompromising architecture, safety, compile-speed, extensibility, and code-quality law for mission-critical Rust codebases — systems where defects lose capital, destroy costly hardware, compromise defense or mission outcomes, endanger safety, or break cryptographic custody.
 
-It makes **zero compromises for legacy convenience**: zero `#[deprecated]` shims, zero migration debt ratchets, zero silent error discards, zero flaky-test quarantines, zero `mod.rs` files, and zero vague naming. Drop **one file** (`CONSTITUTION.md`) into a repository, and every architectural plan, engineering trade-off, code review, and clean-slate codebase rewrite converges onto one deterministic, compiler- and gate-enforced standard.
+It makes **zero compromises for legacy convenience**: **code and its comments are the sole source of truth** (zero external `docs/` folders, zero standalone ADR files, zero crate `README.md`s), zero `#[deprecated]` shims, zero migration debt ratchets, zero silent error discards, zero flaky-test quarantines, zero `mod.rs` files, and zero vague naming. Drop **one file** (`CONSTITUTION.md`) into a repository, and every architectural plan, engineering trade-off, code review, and clean-slate codebase rewrite converges onto one deterministic, compiler- and gate-enforced standard.
 
 ---
 
@@ -21,11 +21,12 @@ It makes **zero compromises for legacy convenience**: zero `#[deprecated]` shims
 | Pillar | Architectural Law |
 | :--- | :--- |
 | **Priority Hierarchy** | `Safety > Correctness > Determinism > Performance > Developer & Operator Experience` |
+| **In-Code Single Truth (§0.2, §16)** | **Zero `docs/` folder, zero external ADRs, zero subcrate `.md` files**; glossaries, invariants, transition tables, resource budgets, and design decisions live in `.rs` `//!`/`///` headers compile-checked by `rustdoc --document-private-items` and `cargo test --doc` |
 | **`#![no_std]` Zero-Dep `L0` & Concrete Sans-IO (§1.1)** | `L0 core` enforces `#![no_std]` (+ `alloc`) with **zero external crates**; `L2b` engines are **concrete non-generic structs** (`step(now, event, &mut outbox)`) with zero proc-macros, zero async, and strict sibling isolation from `L2a adapters` |
-| **Closed-World Anatomy & Zero `mod.rs` (§1.2, §2.1)** | Exact root file/folder whitelist (including static `.cargo/config.toml`), **zero `mod.rs` anywhere in the repo**, zero `build.rs` in libraries, zero-dep `xtask`, and fixed layer skeletons (`error.rs`, `codec.rs`, `step.rs`, `interlock.rs`, `main.rs`/`cli.rs`/`output.rs`) |
+| **Closed-World Anatomy & Zero `mod.rs` (§1.2, §2.1)** | Exact root file/folder whitelist (`README.md <= 50` lines, static `.cargo/config.toml`), **zero `mod.rs` anywhere in the repo**, zero `build.rs` in libraries, zero-dep `xtask`, and fixed layer skeletons (`error.rs`, `codec.rs`, `step.rs`, `interlock.rs`, `main.rs`/`cli.rs`/`output.rs`) |
 | **Sub-Second Compile Speed (§1.4, §4.4, §12)** | Wide/shallow DAG (`depth <= 4`), max **1** `tests/it.rs` binary per crate, de-monomorphized inner functions, `line-tables-only` + `opt-level = 2` on `"*"` deps, static `mold`/`wild`/`lld` linker, 3-tier `quick` (<= 3s) / `verify` (<= 30s) / `ci` loops |
-| **Formal Naming Grammar (§2.4)** | Hard ban on 20 weasel/OOP words (`utils`, `common`, `manager`, `handler`, `service`, `data`, `v2`), ubiquitous 1-word glossary, singular/plural grammar, lexical character symmetry, big-endian unit suffixes |
-| **Tight Physical Budgets (§3)** | Single public path per item, `fn <= 80` lines, `main.rs <= 50`, `root <= 100`, `file <= 500`, `crate <= 12,000`, `100` cols, `dir <= 12` entries, `params <= 5`, `complexity <= 15` |
+| **Formal Naming Grammar (§2.4)** | Hard ban on 20 weasel/OOP words (`utils`, `common`, `manager`, `handler`, `service`, `data`, `v2`), ubiquitous 1-word glossary in `core/src/lib.rs`, singular/plural grammar, lexical character symmetry, big-endian unit suffixes |
+| **Executable-SLOC Budgets (§3)** | Comments excluded from size caps so specs are never penalized: `fn <= 80` SLOC, `main.rs <= 50`, `root <= 100`, `file <= 500`, `crate <= 12,000`, `100` cols, `dir <= 12` entries, `params <= 5`, `complexity <= 15` |
 | **NASA / TigerStyle Safety (§4, §6)** | Zero recursion, explicit bounds on every loop/queue/collection, `"push ifs up and fors down"`, unordered `HashMap`/`HashSet` banned in `core`/`engines`, zero-macro `Error` blueprint, operational `Result` vs release pair `assert!` |
 | **Authority & Graded Interlocks (§5)** | Unforgeable value-consumed capability permits, typestate lifecycles, monotonic dead-man watchdogs, blast-radius isolation (`Nominal -> Degraded -> SafeHold -> EmergencyHalt`) |
 | **Checked Math & Physics (§7)** | Fixed-width integers, no `core::ops::Add` on domain quantities (`try_add` + slice iterator combinators), exact decimal money, SI physical unit newtypes, `Index`/`Count`/`SizeBytes`, sensor freshness & slew-rate checks |
@@ -59,16 +60,16 @@ ln -sf AGENTS.md CLAUDE.md
 
 ## Operational Prompts
 
-### 1. Greenfield System or Subsystem Design (`§0.3.1` Design-Before-Code)
+### 1. Greenfield System or Subsystem Specification (`§0.3.1` `.rs` Specification-Before-Bodies)
 ```text
-Read CONSTITUTION.md. Before writing any .rs implementation files for <system/feature>, execute the §0.3.1 Planning & Design-Before-Code Protocol: produce the ubiquitous glossary entries (docs/glossary.md), conservation and safety invariants (docs/invariants.md), trust and fault-containment boundaries, state-machine single-writer and transition tables (§8), network/disk/memory/CPU resource sketches (§18), and exact crate and file placement in the §1.2 closed-world anatomy.
+Read CONSTITUTION.md. Before writing any function bodies or runtime wiring for <system/feature>, execute the §0.3.1 .rs Specification-Before-Bodies Protocol: author a compiling .rs specification skeleton placed in the §1.2 closed-world anatomy (zero docs/ folder) containing the intra-doc-linked glossary in crates/<project>-core/src/lib.rs (//! # Glossary, §16), crate //! # Resource Budget headers (§18), module //! # Invariants and //! # Design Decisions headers, state-machine single-writer and transition tables (§8), const { assert!(...) } checks, and documented type/function signatures passing `cargo doc --workspace --no-deps --document-private-items`.
 ```
 
 ### 2. Full-Control Clean-Slate Codebase Convergence (`§0.3.4` Zero-Compromise Rewrite)
 ```text
 Bring this repository into 100% uncompromising compliance with CONSTITUTION.md following the §0.3.4 Clean-Slate Codebase Convergence Protocol:
-1. Extract the domain glossary (docs/glossary.md), conservation/safety invariants (docs/invariants.md), state-machine transition matrices, and black-box golden test vectors from the existing codebase.
-2. Establish zero-dependency xtask and the self-tested arch-gate suite (§14.1) alongside static .cargo/config.toml and §12.2 profiles so compile speed and every structural, naming, DAG, and ceiling rule are mechanically enforced.
+1. Extract the domain glossary, conservation/safety invariants, and state-machine transition matrices directly into compiling L0 //! headers (§16) and black-box golden test vectors under fixtures/, and delete any external docs/ or subcrate .md files.
+2. Establish zero-dependency xtask and the self-tested arch-gate suite (§14.1) alongside static .cargo/config.toml and §12.2 profiles so compile speed, rustdoc intra-doc link truth, and every structural, naming, DAG, and SLOC ceiling rule are mechanically enforced.
 3. Rebuild cleanly bottom-up (#![no_std] zero-dependency L0 core -> L1 ports -> isolated siblings L2a adapters and concrete value-boundary L2b engines -> L3 bins/*) in the exact §1.2 file anatomy (zero mod.rs, single tests/it.rs per crate), replacing non-compliant legacy code outright without compatibility shims, deprecations, or allowlists.
 4. Do not stop until `cargo xtask ci` exits 0 offline with zero warnings and all 25 items in §22 are provably "yes".
 ```
