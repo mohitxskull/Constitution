@@ -12,6 +12,8 @@
 //!   never paths, key bytes or unbounded identifiers.
 //! - `[INV-POST-03]`: Disk-headroom arithmetic and comparison are pure over injected bytes;
 //!   [`free_bytes`] is the only impure probe.
+//! - `[INV-POST-04]`: [`harden_process`] disables core dumps and process tracing before any
+//!   secret-bearing startup work, and its `RLIMIT_CORE` value comes from the pure [`core_limit`].
 //! - `[HAZ-POST-01]`: Arming on unverified external state; controlled by `[INV-POST-01]`.
 //!
 //! # Threat Model
@@ -25,7 +27,8 @@
 //!
 //! # Resource Budget
 //!
-//! One `statvfs` call, one SHA-256 compression of three bytes, and constant-size value
+//! At most two `statvfs` calls (one per distinct journal directory), one SHA-256
+//! compression of three bytes, two process-hardening syscalls, and constant-size value
 //! checks; no allocation beyond error text and the one-line report.
 //!
 //! # Design Decisions
@@ -43,6 +46,7 @@ use std::path::Path;
 
 use demo_core::MonotonicNanos;
 use hmac::digest::{CtOutput, Output};
+use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{Error, ErrorKind};
@@ -114,6 +118,15 @@ pub struct ClockEvidence {
     pub end: MonotonicNanos,
 }
 
+/// Free-byte evidence for each distinct journal directory probed at startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskEvidence {
+    /// Free bytes in the intent-journal directory.
+    pub intent_free_bytes: u64,
+    /// Free bytes in the flight-journal directory; `None` without `--flight-path`.
+    pub flight_free_bytes: Option<u64>,
+}
+
 /// Every observed value the startup POST checks, injected so tests can fault each one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostInputs {
@@ -125,8 +138,8 @@ pub struct PostInputs {
     pub clock: ClockEvidence,
     /// Crypto known-answer result.
     pub crypto: CryptoKat,
-    /// Free bytes in the journal directory.
-    pub free_bytes: u64,
+    /// Free bytes for the intent and optional flight journal directories.
+    pub disk: DiskEvidence,
     /// Engine active command slots.
     pub active_slots_max: u32,
     /// Engine watchdog lease ceiling in nanoseconds.
@@ -145,7 +158,7 @@ pub struct StartupReport {
     storage: StorageEvidence,
     audit: AuditChain,
     clock: MonotonicNanos,
-    free_bytes: u64,
+    disk: DiskEvidence,
     crypto: CryptoKat,
     active_slots_max: u32,
     watchdog_lease_ns_max: u64,
@@ -163,15 +176,19 @@ impl StartupReport {
 
 impl fmt::Display for StartupReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let flight = match self.disk.flight_free_bytes {
+            Some(bytes) => bytes.to_string(),
+            None => String::from("absent"),
+        };
         write!(
             f,
             "startup-post ok storage={} audit={} clock_domain=monotonic clock_mono_ns={} \
-             free_bytes={} crypto_kat={} active_slots_max={} watchdog_lease_ns_max={} \
-             outbox_capacity={}",
+             free_bytes_intent={} free_bytes_flight={flight} crypto_kat={} active_slots_max={} \
+             watchdog_lease_ns_max={} outbox_capacity={}",
             self.storage.label(),
             self.audit.label(),
             self.clock.as_u64(),
-            self.free_bytes,
+            self.disk.intent_free_bytes,
             self.crypto.label(),
             self.active_slots_max,
             self.watchdog_lease_ns_max,
@@ -225,7 +242,7 @@ pub fn check(inputs: &PostInputs) -> Result<StartupReport, Error> {
         storage: inputs.storage,
         audit: inputs.audit,
         clock: inputs.clock.end,
-        free_bytes: inputs.free_bytes,
+        disk: inputs.disk,
         crypto: inputs.crypto,
         active_slots_max: inputs.active_slots_max,
         watchdog_lease_ns_max: inputs.watchdog_lease_ns_max,
@@ -252,6 +269,69 @@ pub fn free_bytes(path: &Path) -> Result<u64, Error> {
 #[must_use]
 pub const fn free_bytes_from(available_blocks: u64, fragment_size: u64) -> u64 {
     available_blocks.saturating_mul(fragment_size)
+}
+
+/// Probe every distinct journal directory with `statvfs`.
+///
+/// # Errors
+///
+/// Returns an operational [`Error`] when either directory cannot be queried.
+pub fn probe_disk(
+    intent_directory: &Path,
+    flight_directory: Option<&Path>,
+) -> Result<DiskEvidence, Error> {
+    probe_disk_with(intent_directory, flight_directory, free_bytes)
+}
+
+/// Probe once per distinct directory; identical roots share the measured value.
+///
+/// # Errors
+///
+/// Propagates the first probe failure.
+pub fn probe_disk_with(
+    intent_directory: &Path,
+    flight_directory: Option<&Path>,
+    mut probe: impl FnMut(&Path) -> Result<u64, Error>,
+) -> Result<DiskEvidence, Error> {
+    let intent_free_bytes = probe(intent_directory)?;
+    let flight_free_bytes = match flight_directory {
+        Some(flight) if flight == intent_directory => Some(intent_free_bytes),
+        Some(flight) => Some(probe(flight)?),
+        None => None,
+    };
+    Ok(DiskEvidence {
+        intent_free_bytes,
+        flight_free_bytes,
+    })
+}
+
+/// Pin both `RLIMIT_CORE` limits to `core_bytes_max`; pure so tests can check the value.
+#[must_use]
+pub const fn core_limit(core_bytes_max: u64) -> Rlimit {
+    Rlimit {
+        current: Some(core_bytes_max),
+        maximum: Some(core_bytes_max),
+    }
+}
+
+/// Disable core dumps and process tracing before any secret-bearing work (`[SEC-08]`).
+///
+/// # Errors
+///
+/// Returns an operational [`Error`] if either kernel control cannot be applied.
+pub fn harden_process() -> Result<(), Error> {
+    set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|err| {
+        failure(
+            format!("PR_SET_DUMPABLE=0 failed: {err}"),
+            "run on Linux with permission to change process attributes",
+        )
+    })?;
+    setrlimit(Resource::Core, core_limit(0)).map_err(|err| {
+        failure(
+            format!("RLIMIT_CORE=0 failed: {err}"),
+            "raise the inherited core hard limit or run with CAP_SYS_RESOURCE",
+        )
+    })
 }
 
 /// Run the SHA-256 known-answer test against the published vector.
@@ -316,13 +396,24 @@ fn check_crypto(inputs: &PostInputs) -> Result<(), Error> {
 }
 
 fn check_disk(inputs: &PostInputs) -> Result<(), Error> {
-    if inputs.free_bytes < DISK_HEADROOM_BYTES_MIN {
+    let minimum = DISK_HEADROOM_BYTES_MIN;
+    if inputs.disk.intent_free_bytes < minimum {
         return Err(failure(
             format!(
-                "journal directory has {} free bytes below the {} byte minimum",
-                inputs.free_bytes, DISK_HEADROOM_BYTES_MIN
+                "intent journal directory has {} free bytes below the {minimum} byte minimum",
+                inputs.disk.intent_free_bytes
             ),
-            "free disk space or move the journal to a filesystem with headroom",
+            "free disk space or move the intent journal to a filesystem with headroom",
+        ));
+    }
+    if let Some(flight_free_bytes) = inputs.disk.flight_free_bytes
+        && flight_free_bytes < minimum
+    {
+        return Err(failure(
+            format!(
+                "flight journal directory has {flight_free_bytes} free bytes below the {minimum} byte minimum"
+            ),
+            "free disk space or move the flight journal to a filesystem with headroom",
         ));
     }
     Ok(())
@@ -373,7 +464,10 @@ mod tests {
                 end: MonotonicNanos::new(20),
             },
             crypto: CryptoKat::Match,
-            free_bytes: DISK_HEADROOM_BYTES_MIN,
+            disk: DiskEvidence {
+                intent_free_bytes: DISK_HEADROOM_BYTES_MIN,
+                flight_free_bytes: Some(DISK_HEADROOM_BYTES_MIN),
+            },
             active_slots_max: 64,
             watchdog_lease_ns_max: 1_000_000_000,
             outbox_capacity: 16,
@@ -389,15 +483,52 @@ mod tests {
         assert!(error.message().contains(needle), "{}", error.message());
     }
 
-    /// [INV-POST-03] Headroom arithmetic saturates and the boundary is exact.
+    /// [INV-POST-03] Headroom arithmetic saturates and both filesystems are checked.
     #[test]
-    fn headroom_arithmetic_and_boundary_are_pure() {
+    fn headroom_checks_each_filesystem_and_boundary() {
         assert_eq!(free_bytes_from(2, 4), 8);
         assert_eq!(free_bytes_from(u64::MAX, 2), u64::MAX);
-        let mut low = inputs();
-        low.free_bytes = DISK_HEADROOM_BYTES_MIN.saturating_sub(1);
-        rejected(low, "free bytes");
-        assert!(check(&inputs()).is_ok(), "exactly the minimum passes");
+        assert!(check(&inputs()).is_ok(), "both at the minimum pass");
+        let mut intent_low = inputs();
+        intent_low.disk.intent_free_bytes = DISK_HEADROOM_BYTES_MIN.saturating_sub(1);
+        rejected(intent_low, "intent journal");
+        let mut flight_low = inputs();
+        flight_low.disk.flight_free_bytes = Some(DISK_HEADROOM_BYTES_MIN.saturating_sub(1));
+        rejected(flight_low, "flight journal");
+    }
+
+    /// [INV-POST-03] Identical directories are probed once and share the measured value.
+    #[test]
+    fn identical_roots_are_probed_once() {
+        let mut probes = 0_u64;
+        let evidence =
+            probe_disk_with(Path::new("/journal"), Some(Path::new("/journal")), |_dir| {
+                probes = probes.saturating_add(1);
+                Ok(42)
+            })
+            .expect("probe succeeds");
+        assert_eq!(probes, 1);
+        assert_eq!(evidence.intent_free_bytes, 42);
+        assert_eq!(evidence.flight_free_bytes, Some(42));
+        let distinct = probe_disk_with(Path::new("/journal"), Some(Path::new("/flight")), |_dir| {
+            Ok(7)
+        })
+        .expect("probe succeeds");
+        assert_eq!(distinct.intent_free_bytes, 7);
+        assert_eq!(distinct.flight_free_bytes, Some(7));
+    }
+
+    /// [INV-POST-04] The `RLIMIT_CORE` target pins both soft and hard limits.
+    #[test]
+    fn core_limit_pins_soft_and_hard() {
+        assert_eq!(
+            core_limit(0),
+            Rlimit {
+                current: Some(0),
+                maximum: Some(0)
+            }
+        );
+        assert_eq!(core_limit(4096).maximum, Some(4096));
     }
 
     /// [INV-POST-01] A failing SHA-256 known-answer test blocks arming.
@@ -479,7 +610,8 @@ mod tests {
             "storage=journal_verified",
             "audit=fresh",
             "clock_domain=monotonic",
-            "free_bytes=16777216",
+            "free_bytes_intent=16777216",
+            "free_bytes_flight=16777216",
             "crypto_kat=match",
             "active_slots_max=64",
             "watchdog_lease_ns_max=1000000000",

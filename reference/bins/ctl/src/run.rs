@@ -61,6 +61,10 @@ pub fn execute(command: &ParsedCommand) -> ExitCode {
         output::emit_success(command.output, step_mm.as_u32(), true, 0);
         return ExitCode::SUCCESS;
     }
+    if let Err(err) = startup::harden_process() {
+        emit_post_error(command.output, &err);
+        return ExitCode::from(5);
+    }
     if let Some(path) = &command.confirm_token_file
         && let Err(err) = verify_confirm_token_file(path)
     {
@@ -338,8 +342,13 @@ fn run_post(
     clock: &SessionClock,
     audit_key: Option<&AuditKey>,
 ) -> Result<(), ExitCode> {
-    let free_bytes = match startup::free_bytes(&journal_directory(command)) {
-        Ok(free) => free,
+    let intent_directory = command
+        .journal
+        .as_ref()
+        .map_or_else(|| PathBuf::from("."), |(path, _)| parent_directory(path));
+    let flight_directory = command.flight_path.as_deref().map(parent_directory);
+    let disk = match startup::probe_disk(&intent_directory, flight_directory.as_deref()) {
+        Ok(disk) => disk,
         Err(err) => {
             emit_post_error(command.output, &err);
             return Err(ExitCode::from(5));
@@ -356,7 +365,7 @@ fn run_post(
             end: clock_end,
         },
         crypto: startup::crypto_kat(),
-        free_bytes,
+        disk,
         active_slots_max: config.engine.active_slots_max(),
         watchdog_lease_ns_max: config.engine.watchdog_lease_ns_max(),
         outbox_capacity: OUTBOX_CAPACITY,
@@ -405,11 +414,8 @@ fn audit_chain(command: &ParsedCommand, key: Option<&AuditKey>) -> AuditChain {
     }
 }
 
-/// Directory whose free space bounds journal growth.
-fn journal_directory(command: &ParsedCommand) -> PathBuf {
-    let Some((path, _)) = &command.journal else {
-        return PathBuf::from(".");
-    };
+/// Directory whose free space bounds growth of `path`.
+fn parent_directory(path: &str) -> PathBuf {
     match Path::new(path).parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
