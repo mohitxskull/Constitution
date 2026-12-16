@@ -5,6 +5,7 @@ mod conformance;
 mod error;
 mod gate;
 mod native;
+mod release;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -42,12 +43,13 @@ fn main() -> ExitCode {
         Some("public-api") => run_public_api(&root),
         Some("coverage") => run_coverage(&root),
         Some("reproducible") => run_reproducible(&root),
+        Some("release-manifest") => release::run(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|nightly|ci>`",
+            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|release-manifest|nightly|ci>`",
         )),
     };
     match result {

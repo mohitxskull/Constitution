@@ -17,6 +17,7 @@ cargo xtask fuzz     # Seeded wire-decoder fuzz smoke (fuzz-long is sustained)
 cargo xtask public-api # Compare library surfaces with manifested snapshots
 cargo xtask coverage # Production-crate line-coverage floor (85%)
 cargo xtask reproducible # Dual-directory release digest check (BLD-05)
+cargo xtask release-manifest # GOV-04 evidence manifest + CycloneDX SBOM
 cargo xtask nightly  # Sustained fuzz, feature powerset, audit, mutants
 cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build
 ```
@@ -46,5 +47,4 @@ cargo dylint --path ../assurance/domain_arithmetic --fail-on-no-libraries --no-d
 cargo xtask ci
 ```
 
-The supplied Tokei lock replaces the published dependency set containing yanked
-`crossbeam-channel` 0.5.13. Provision the driver once with network access. CI runs offline.
+The supplied Tokei lock replaces the published dependency set containing yanked `crossbeam-channel` 0.5.13. Provision the driver once with network access. CI runs offline.
