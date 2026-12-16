@@ -1,4 +1,4 @@
-//! Workspace gate runner enforcing `CONSTITUTION.md` v2.0.
+//! Workspace gate runner enforcing `CONSTITUTION.md` v2.1.
 
 mod assurance;
 mod error;
@@ -11,7 +11,7 @@ use std::process::{Command, ExitCode};
 use crate::error::{Error, ErrorKind};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "2.0";
+pub const CONSTITUTION_VERSION: &str = "2.1";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);

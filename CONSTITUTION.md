@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 2.0 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 2.1 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -264,7 +264,9 @@ impl Engine {
 │   ├── engine-<domain>/             # L2b concrete synchronous Sans-IO kernel
 │   │   └── src/{lib.rs, error.rs, config.rs, state.rs, step.rs, interlock.rs, reconcile.rs}
 │   ├── adapter-<target>/            # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
-│   │   ├── migrations/              # numbered native SQL migrations; zero .md
+│   │   ├── migrations/              # numbered DDL migrations; zero .md
+│   ├── sql/                     # named runtime statements with bound parameters; zero .md
+│   ├── resources/               # embedded JSON/TOML/HTML documents; zero .md
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs, schema.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
 ├── xtask/                           # isolated workspace gate & automation binary
@@ -391,19 +393,23 @@ impl Engine {
   others. Reject malformed or duplicate entries before checking every digest. Exclude the
   manifest itself. Config parses once at startup in `bins/*/src/config.rs`;
   `std::env::var` outside `bins/*` is forbidden.
-- **[MOD-08] `[arch-gate][test]` Foreign-language program text stays in native artifacts:**
-  Rust source contains no foreign-language program text outside comments. SQL, JSON, YAML,
-  TOML, HTML or template text that a runtime interpreter parses or executes lives in a file
-  with that language's canonical extension under its owning crate, is loaded with
+- **[MOD-08] `[arch-gate][test][review]` Foreign-language program text stays in native artifacts:**
+  Rust source contains no foreign-language program text outside comments. SQL, JSON or TOML
+  text that a runtime interpreter parses or executes lives in a file with that language's
+  canonical extension in a §1.2-declared directory under its owning crate, is loaded with
   `include_str!`/`include_bytes!` into one named `const`, and never appears as a string
-  literal or macro-embedded payload. Inert golden bytes stay in `fixtures/` under [MOD-07].
+  literal or macro-embedded payload. Other languages require a pinned native parser declared
+  in §14.2 before they may be embedded. Inert golden bytes stay in `fixtures/` under [MOD-07].
   Production artifacts are immutable at runtime, size-bounded, and versioned with the binary.
   Rust tests in the owning crate parse every JSON/TOML document and prepare every SQL
   statement against the migrated schema before first use. `verify` runs each artifact through
   its native parser or formatter. `arch-gate` checks the artifact inventory, extension
-  mapping and loading path. Detecting literal arguments at interpreter entry points requires
-  resolved types and belongs to a compiler lint under [LINT-05], not a syntax guess. Executable
-  shell artifacts are excluded: [SEC-04] governs process invocation.
+  mapping and loading path ([LINT-03]).
+  Detecting literal arguments at interpreter entry points requires resolved types. Until a
+  compiler late pass with positive and negative controls enforces it, an independent reviewer
+  inspects every declared interpreter entry point and certifies the result in §22. Record the
+  uncovered cases and owner under [LINT-05]. Executable shell artifacts are excluded:
+  [SEC-04] governs process invocation.
 
 ---
 
@@ -1065,7 +1071,8 @@ disallowed-methods = [
      workspace enums.
   3. Zero `HashMap`/`HashSet` or wall-clock calls in `L0`/`L2b`; zero `prelude`, `pub use *`,
      `core::ops::{Add,Sub,Mul,Div}` on domain quantities, unbenchmarked `#[inline]`, or §2.3
-     weasel words; all §3 executable-SLOC and directory ceilings.
+     weasel words; all §3 executable-SLOC and directory ceilings. Native artifacts are
+     inventoried by declared directory, canonical extension and source loading.
   4. Zero `unsafe`, `#[deprecated]`, recursion, `unbounded_channel`, `Arc<Mutex<_>>` in
      `core`/`engines`, control-flow `Ordering::Relaxed`, `sh -c`, silent `Result` discards,
      `println!`/`eprintln!` outside `bins/*/src/output.rs`, `std::env::var` outside `bins/*`,
@@ -1319,8 +1326,9 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
    hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`?
 3. **Closed-world anatomy, zero external docs & zero `mod.rs` (`[ARCH-06]`, `[MOD-01]`):** do
    root entries match §1.2 (`README.md <= 50` lines, zero `docs/`, zero subcrate `.md`), with
-   layer skeletons, native artifacts confined to declared directories, zero `mod.rs` anywhere,
-   and zero `build.rs` in `crates/*`?
+   layer skeletons, native artifacts confined to declared directories with zero
+   foreign-language program literals in Rust source (or documented compiler-lint evidence),
+   zero `mod.rs` anywhere, and zero `build.rs` in `crates/*`?
 4. **`L0` compiler lock & isolated `xtask` (`[ARCH-01]`, `[ARCH-06]`):** does `L0 core` enforce
    `#![cfg_attr(not(test), no_std)]` with empty `[dependencies]`, and does `xtask` satisfy its dependency
    allowlist (verifying `MANIFEST.sha256` via OS `sha256sum`/`shasum`)?

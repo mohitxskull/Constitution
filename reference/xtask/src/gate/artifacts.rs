@@ -36,9 +36,8 @@ pub fn check_native_artifacts(root: &Path) -> Result<(), Error> {
         if !crate_dir.is_dir() {
             continue;
         }
-        let migrations = crate_dir.join("migrations");
         let mut found = Vec::new();
-        walk(&crate_dir, &migrations, &mut found)?;
+        walk(&crate_dir, &crate_dir, &mut found)?;
         let mut loaded = BTreeSet::new();
         collect_loaded(&crate_dir.join("src"), &mut loaded)?;
         for path in found {
@@ -57,22 +56,36 @@ pub fn check_native_artifacts(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn walk(dir: &Path, migrations: &Path, found: &mut Vec<PathBuf>) -> Result<(), Error> {
+fn walk(dir: &Path, crate_dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), Error> {
     for entry in fs::read_dir(dir).map_err(|err| failure(dir, &err))? {
         let path = entry.map_err(|err| failure(dir, &err))?.path();
         if path.is_dir() {
-            walk(&path, migrations, found)?;
+            walk(&path, crate_dir, found)?;
         } else if native(&path) {
-            if path.parent() != Some(migrations) {
+            if !declared(&path, crate_dir) {
                 return Err(violation(
                     &path,
-                    "native artifact outside the owning crate's migrations/ directory",
+                    "native artifact outside a declared migrations/, sql/ or resources/ directory",
                 ));
             }
             found.push(path);
         }
     }
     Ok(())
+}
+
+fn declared(path: &Path, crate_dir: &Path) -> bool {
+    let parent = path.parent().and_then(|item| item.file_name());
+    let extension = path
+        .extension()
+        .and_then(|item| item.to_str())
+        .unwrap_or("");
+    let mapped = match parent.and_then(|item| item.to_str()) {
+        Some("migrations" | "sql") => extension == "sql",
+        Some("resources") => matches!(extension, "json" | "toml" | "yaml" | "yml" | "html"),
+        _ => false,
+    };
+    mapped && path.parent().and_then(Path::parent) == Some(crate_dir)
 }
 
 fn native(path: &Path) -> bool {

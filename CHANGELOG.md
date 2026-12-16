@@ -2,6 +2,9 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v2.1
+- Completed `[MOD-08]`: declared `sql/` and `resources/` artifact homes, limited embedding to languages with pinned native parsers, and made the literal ban an explicit §22 review item until a compiler late pass exists. Added the artifact inventory to the `[LINT-03]` specification.
+
 ## v2.0
 - **Breaking amendment:** added `[MOD-08]` (foreign-language program text lives in native artifacts), `[NUM-06]` (single-owned semantic constants), `[STOR-07]` (checksummed migrations and bound statements), and `[CHAR-11]` (versioning policy). Relocated the magic-number ban from `[DOC-02]` to `[NUM-06]`, legalized declared native artifact directories in §1.2, added native artifact linting to the `verify` lane, and updated the §22 checklist. Adopting repositories must move embedded SQL/config into owned artifacts and introduce checksummed migrations.
 

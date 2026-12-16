@@ -45,7 +45,7 @@ fn needle_constitution_version_mismatch_rejected() {
         "> **Status:** NORMATIVE · **Version:** 9.9 ·\n",
     )
     .expect("write constitution");
-    let err = check_constitution_version(&dir, "2.0").expect_err("version drift must fail");
+    let err = check_constitution_version(&dir, "2.1").expect_err("version drift must fail");
     assert_eq!(err.rule_id(), "CHAR-03");
     fs::remove_dir_all(&dir).expect("cleanup");
 }
@@ -545,6 +545,19 @@ fn needle_unloaded_or_misplaced_native_artifact_rejected() {
     .expect("lib");
     artifacts::check_native_artifacts(&dir).expect("loaded artifact");
     fs::write(member.join("src/rogue.sql"), "SELECT 1;").expect("rogue");
+    assert!(artifacts::check_native_artifacts(&dir).is_err());
+    fs::remove_file(member.join("src/rogue.sql")).expect("cleanup rogue");
+    fs::create_dir_all(member.join("resources")).expect("resources");
+    fs::write(member.join("resources/config.json"), "{}").expect("json");
+    assert!(artifacts::check_native_artifacts(&dir).is_err());
+    fs::write(
+        member.join("src/lib.rs"),
+        "const SCHEMA: &str = include_str!(\"../migrations/0001_init.sql\");
+         const CONFIG: &str = include_str!(\"../resources/config.json\");",
+    )
+    .expect("lib");
+    artifacts::check_native_artifacts(&dir).expect("loaded resources");
+    fs::write(member.join("migrations/0002_config.json"), "{}").expect("wrong extension");
     assert!(artifacts::check_native_artifacts(&dir).is_err());
     fs::remove_dir_all(dir).expect("cleanup");
 }
