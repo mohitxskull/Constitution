@@ -4,38 +4,12 @@ use std::path::Path;
 
 use demo_core::MonotonicNanos;
 use demo_ports::Error;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::error::{ALREADY_SEALED, INVALID, UNSEALED, storage};
+use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_SCHEMA, SCHEMA_VERSION};
 
 use super::codec::{FlightAction, decode_action, encode_action};
-
-const SCHEMA: &str = "
-CREATE TABLE session(
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    active_slots BLOB NOT NULL CHECK(length(active_slots)=8),
-    lease_ns BLOB NOT NULL CHECK(length(lease_ns)=8),
-    armed_at BLOB NOT NULL CHECK(length(armed_at)=8)
-) STRICT;
-CREATE TABLE actions(
-    sequence INTEGER PRIMARY KEY,
-    payload BLOB NOT NULL CHECK(length(payload) BETWEEN 9 AND 53)
-) STRICT;
-CREATE TABLE seal(
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    state BLOB NOT NULL CHECK(length(state) BETWEEN 15 AND 4294967295)
-) STRICT;
-CREATE TRIGGER immutable_session BEFORE UPDATE ON session BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER retain_session BEFORE DELETE ON session BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER immutable_action BEFORE UPDATE ON actions BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER retain_action BEFORE DELETE ON actions BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER sealed_actions BEFORE INSERT ON actions WHEN EXISTS(SELECT 1 FROM seal)
-    BEGIN SELECT RAISE(ABORT,'sealed'); END;
-CREATE TRIGGER immutable_seal BEFORE UPDATE ON seal BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER retain_seal BEFORE DELETE ON seal BEGIN SELECT RAISE(ABORT,'immutable'); END;
-";
-const VERSION: &str = "PRAGMA application_id=1146379348;
-PRAGMA user_version=1;";
 
 /// Fixed bounds and boot time of one recorded engine session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,32 +105,20 @@ impl FlightLog {
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(|err| storage(&err))?;
-        configure(&connection)?;
-        if identity(&connection)? != (0, 0) {
+        if schema::identity(&connection)? != (0, 0) {
             return Err(INVALID);
         }
-        let objects: i64 = connection
-            .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
+        schema::initialize(&mut connection, FLIGHT_SCHEMA, FLIGHT_APPLICATION_ID, false)?;
+        connection
+            .execute(
+                "INSERT INTO session(singleton,active_slots,lease_ns,armed_at) VALUES(1,?1,?2,?3)",
+                params![
+                    wide(u64::from(config.active_slots_max)),
+                    wide(config.watchdog_lease_ns_max),
+                    wide(config.armed_at.as_u64())
+                ],
+            )
             .map_err(|err| storage(&err))?;
-        if objects != 0 {
-            return Err(INVALID);
-        }
-        let tx = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| storage(&err))?;
-        tx.execute_batch(SCHEMA).map_err(|err| storage(&err))?;
-        tx.execute_batch(VERSION).map_err(|err| storage(&err))?;
-        tx.execute(
-            "INSERT INTO session(singleton,active_slots,lease_ns,armed_at) VALUES(1,?1,?2,?3)",
-            params![
-                wide(u64::from(config.active_slots_max)),
-                wide(config.watchdog_lease_ns_max),
-                wide(config.armed_at.as_u64())
-            ],
-        )
-        .map_err(|err| storage(&err))?;
-        tx.commit().map_err(|err| storage(&err))?;
-        verify_schema(&connection)?;
         Ok(Self(connection))
     }
 
@@ -211,10 +173,10 @@ impl FlightLog {
         connection
             .pragma_update(None, "query_only", true)
             .map_err(|err| storage(&err))?;
-        if identity(&connection)? != (1_146_379_348, 1) {
+        if schema::identity(&connection)? != (FLIGHT_APPLICATION_ID, SCHEMA_VERSION) {
             return Err(INVALID);
         }
-        verify_schema(&connection)?;
+        schema::verify(&connection, FLIGHT_SCHEMA)?;
         let config = read_config(&connection)?;
         let actions = read_actions(&connection)?;
         let sealed_state: Option<Vec<u8>> = connection
@@ -229,61 +191,6 @@ impl FlightLog {
             sealed_state: sealed_state.ok_or(UNSEALED)?,
         })
     }
-}
-
-fn configure(connection: &Connection) -> Result<(), Error> {
-    connection
-        .busy_timeout(std::time::Duration::from_millis(500))
-        .map_err(|err| storage(&err))?;
-    let mode: String = connection
-        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
-        .map_err(|err| storage(&err))?;
-    connection
-        .execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")
-        .map_err(|err| storage(&err))?;
-    if mode != "wal" {
-        return Err(INVALID);
-    }
-    for (name, expected) in [
-        ("synchronous", 2_i64),
-        ("foreign_keys", 1_i64),
-        ("busy_timeout", 500_i64),
-    ] {
-        if connection
-            .pragma_query_one::<i64>(None, name)
-            .map_err(|err| storage(&err))?
-            != expected
-        {
-            return Err(INVALID);
-        }
-    }
-    Ok(())
-}
-
-fn identity(connection: &Connection) -> Result<(i64, i64), Error> {
-    Ok((
-        connection
-            .pragma_query_one(None, "application_id")
-            .map_err(|err| storage(&err))?,
-        connection
-            .pragma_query_one(None, "user_version")
-            .map_err(|err| storage(&err))?,
-    ))
-}
-
-fn verify_schema(connection: &Connection) -> Result<(), Error> {
-    let actual: String = connection
-        .query_row(
-            "SELECT group_concat(sql || ';', char(10)) FROM
-             (SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY rowid)",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|err| storage(&err))?;
-    if actual != SCHEMA.trim() {
-        return Err(INVALID);
-    }
-    Ok(())
 }
 
 fn wide(value: u64) -> [u8; 8] {

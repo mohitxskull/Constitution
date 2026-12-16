@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-[CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v2.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
 ## Start adoption
 

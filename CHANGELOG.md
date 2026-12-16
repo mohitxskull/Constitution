@@ -2,6 +2,9 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v2.0
+- **Breaking amendment:** added `[MOD-08]` (foreign-language program text lives in native artifacts), `[NUM-06]` (single-owned semantic constants), `[STOR-07]` (checksummed migrations and bound statements), and `[CHAR-11]` (versioning policy). Relocated the magic-number ban from `[DOC-02]` to `[NUM-06]`, legalized declared native artifact directories in §1.2, added native artifact linting to the `verify` lane, and updated the §22 checklist. Adopting repositories must move embedded SQL/config into owned artifacts and introduce checksummed migrations.
+
 ## v1.9
 - Added an executable `CONSTITUTION.md` integrity check for rule and section cross-references, after repairing two dangling references, and raised the reference test count to 77.
 - Raised DST to 10,000 seeds with bit-exact replay of recorded actions after every step, and added an `xtask nightly` lane (sustained fuzzing, feature powerset, audit, mutation testing) that completed with zero surviving mutants and 42M fuzz executions.

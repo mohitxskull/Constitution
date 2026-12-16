@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use super::{
-    check_agents_pointer, check_closed_root, check_constitution_version, check_fixtures_manifest,
-    check_readme_budget, manifest, root, source,
+    artifacts, check_agents_pointer, check_closed_root, check_constitution_version,
+    check_fixtures_manifest, check_readme_budget, manifest, root, source,
 };
 
 #[test]
@@ -45,7 +45,7 @@ fn needle_constitution_version_mismatch_rejected() {
         "> **Status:** NORMATIVE · **Version:** 9.9 ·\n",
     )
     .expect("write constitution");
-    let err = check_constitution_version(&dir, "1.8").expect_err("version drift must fail");
+    let err = check_constitution_version(&dir, "2.0").expect_err("version drift must fail");
     assert_eq!(err.rule_id(), "CHAR-03");
     fs::remove_dir_all(&dir).expect("cleanup");
 }
@@ -521,5 +521,30 @@ fn needle_dangling_constitution_reference_rejected() {
     )
     .expect("write constitution");
     root::check_constitution_integrity(&dir).expect("resolved references");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn needle_unloaded_or_misplaced_native_artifact_rejected() {
+    let dir = temp_dir("native_artifact");
+    let member = dir.join("crates/demo");
+    fs::create_dir_all(member.join("src")).expect("src");
+    fs::create_dir_all(member.join("migrations")).expect("migrations");
+    fs::write(member.join("src/lib.rs"), "").expect("lib");
+    fs::write(
+        member.join("migrations/0001_init.sql"),
+        "CREATE TABLE t(x);",
+    )
+    .expect("sql");
+    let err = artifacts::check_native_artifacts(&dir).expect_err("unloaded artifact");
+    assert_eq!(err.rule_id(), "MOD-08");
+    fs::write(
+        member.join("src/lib.rs"),
+        "const SCHEMA: &str = include_str!(\"../migrations/0001_init.sql\");",
+    )
+    .expect("lib");
+    artifacts::check_native_artifacts(&dir).expect("loaded artifact");
+    fs::write(member.join("src/rogue.sql"), "SELECT 1;").expect("rogue");
+    assert!(artifacts::check_native_artifacts(&dir).is_err());
     fs::remove_dir_all(dir).expect("cleanup");
 }

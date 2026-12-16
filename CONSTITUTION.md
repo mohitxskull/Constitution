@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.9 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 2.0 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -71,7 +71,8 @@
   resource budgets, design rationales, and operator recovery procedures live inside `.rs` source
   files (`//!`, `///`, `//`), manifest `# Why:` comments, and compiled CLI `--help` / `Error`
   outputs (§16). Reviewers verify meaning against behavior. External `docs/` folders, standalone ADRs,
-  Markdown runbooks, wikis, and subcrate `README.md` files are forbidden.
+  Markdown runbooks, wikis, and subcrate `README.md` files are forbidden. This rule governs
+  prose specifications; executable artifacts in other languages follow [MOD-08].
 - **[CHAR-05] `[arch-gate]` Zero-override invariants vs scoped tool annotations:**
   - *Zero-override safety invariants* admit **no** waivers, suppressions, or allowlists:
     `unsafe_code = "forbid"`, diamond sibling DAG isolation, persist-before-effect, value-consumed
@@ -143,6 +144,15 @@
   deadline enter `Ambiguous`. Restart from durable intent, inject a late acknowledgement
   and verify one debit, no second dispatch and reconciliation against the settlement record.
   If that record is unavailable, keep the transfer blocked and expose its status to the operator.
+
+### 0.5 Versioning and amendment policy
+
+- **[CHAR-11] `[review]` Certification-invalidating versions:** The header version is the law
+  edition, mirrored in `xtask` and `CHANGELOG.md`. A **major** version removes or relaxes a rule,
+  changes a rule's meaning, or invalidates a completed §22 certification because conforming
+  repositories must change architecture or artifacts. A **minor** version adds or clarifies
+  requirements that a conforming repository already satisfies, including reference repairs.
+  Amendments follow §21 owner review and record their version rationale in `CHANGELOG.md`.
 
 ---
 
@@ -254,7 +264,8 @@ impl Engine {
 │   ├── engine-<domain>/             # L2b concrete synchronous Sans-IO kernel
 │   │   └── src/{lib.rs, error.rs, config.rs, state.rs, step.rs, interlock.rs, reconcile.rs}
 │   ├── adapter-<target>/            # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
-│   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs}
+│   │   ├── migrations/              # numbered native SQL migrations; zero .md
+│   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs, schema.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
 ├── xtask/                           # isolated workspace gate & automation binary
 ├── fuzz/                            # cargo-fuzz targets + fuzz/corpus/<target>/
@@ -271,13 +282,16 @@ impl Engine {
   source locations and machine-readable tool reports, subject to §17. Verify `fixtures/MANIFEST.sha256` via OS `sha256sum -c`
   / `shasum -a 256 -c`, never hand-rolling crypto. `build.rs` is banned in `crates/*`; `bins/*`
   may use a minimal `build.rs` strictly for Git SHA / toolchain metadata with
-  `cargo::rerun-if-changed=.git/HEAD`.
+  `cargo::rerun-if-changed=.git/HEAD`. Native-language artifacts are permitted only in
+  directories declared by §1.2, carry their canonical extension, and are covered by a checked
+  inventory. `.md` files remain forbidden everywhere outside the root.
 - **[ARCH-07] `[arch-gate]` Mandatory layer skeletons & prefix-free folders:** Folder names
   under `crates/` and `bins/` are prefix-free (`crates/core`, `crates/ports`,
   `crates/engine-<noun>`, `crates/adapter-<target>`, `crates/test-support`, `bins/<role>`) while
   `Cargo.toml` `package.name` uses `<project>-<folder>` (preventing `::core` shadowing and
   binary name collisions). Every fallible crate puts its single error taxonomy in `src/error.rs`;
-  `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or `client.rs`), `error.rs`; `L2b`
+  `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or `client.rs`), `error.rs`, and
+  `schema.rs` plus `migrations/` when the target persists state; `L2b`
   separates `config.rs`, `state.rs`, `step.rs`, `interlock.rs`, `reconcile.rs`, `error.rs`; `L3`
   separates `main.rs` (<= 50 SLOC), `cli.rs`, `config.rs`, `run.rs`, `output.rs`.
 - **[ARCH-08] `[arch-gate]` Workspace inheritance, crate metadata & automatic discovery:** Root
@@ -377,6 +391,19 @@ impl Engine {
   others. Reject malformed or duplicate entries before checking every digest. Exclude the
   manifest itself. Config parses once at startup in `bins/*/src/config.rs`;
   `std::env::var` outside `bins/*` is forbidden.
+- **[MOD-08] `[arch-gate][test]` Foreign-language program text stays in native artifacts:**
+  Rust source contains no foreign-language program text outside comments. SQL, JSON, YAML,
+  TOML, HTML or template text that a runtime interpreter parses or executes lives in a file
+  with that language's canonical extension under its owning crate, is loaded with
+  `include_str!`/`include_bytes!` into one named `const`, and never appears as a string
+  literal or macro-embedded payload. Inert golden bytes stay in `fixtures/` under [MOD-07].
+  Production artifacts are immutable at runtime, size-bounded, and versioned with the binary.
+  Rust tests in the owning crate parse every JSON/TOML document and prepare every SQL
+  statement against the migrated schema before first use. `verify` runs each artifact through
+  its native parser or formatter. `arch-gate` checks the artifact inventory, extension
+  mapping and loading path. Detecting literal arguments at interpreter entry points requires
+  resolved types and belongs to a compiler lint under [LINT-05], not a syntax guess. Executable
+  shell artifacts are excluded: [SEC-04] governs process invocation.
 
 ---
 
@@ -658,6 +685,13 @@ impl core::error::Error for Error {}
   `MonotonicNanos` passed as a value into `L0`/`L2b` steps. All nonces and random IDs draw from
   an injected `L1` `Entropy` port (OS CSPRNG / HSM TRNG in production; seeded PRNG in DST) —
   never ambient `thread_rng()`.
+- **[NUM-06] `[review][arch-gate]` One named constant per semantic value:** Every numeric or
+  string literal denoting a domain bound, protocol constant, expected pragma value or schema
+  version is declared exactly once as a `const` in its owner module, with a unit suffix where
+  the value is dimensional. Producers, validators and tests reference it and never repeat the
+  literal. Where a driver exposes a typed value, use it at the boundary. `arch-gate` reports
+  crate-local literals appearing in both a write and a comparison position as a best-effort
+  detector with live-needle tests; unresolved cases are documented per [LINT-05].
 
 ---
 
@@ -740,6 +774,16 @@ pub fn transition(
   and assert the exact committed state and effect count after recovery and repeated retries.
   Bound the wait and reject missing checkpoints. Treat process termination, power loss,
   media corruption and malicious modification as distinct failure models.
+- **[STOR-07] `[arch-gate][test]` Owned schema artifacts & bound statements:** DDL exists only
+  in numbered, checksummed `migrations/<version>_<noun>.sql` artifacts owned by the adapter and
+  applied transactionally ([STOR-05]). Each migration's SHA-256 checksum is recorded in an
+  owner table, and upgrades are tested against an `N - 1` snapshot. Compatibility is verified
+  by an object inventory (type, name, owning table), per-object normalized SQL, and behavioral
+  constraint tests; never by comparing concatenated `sqlite_schema` text to one Rust literal.
+  Runtime statements are fixed artifacts with bound parameters: `format!`-composed SQL,
+  concatenated predicates and caller-supplied identifiers are forbidden. Prepare every
+  statement against the migrated schema so the database validates identifiers. Connection
+  pragmas use the driver API where it supports them; `journal_mode` must be queried.
 
 ---
 
@@ -1053,7 +1097,7 @@ disallowed-methods = [
 | Lane | Trigger | Mandatory Checks |
 | :--- | :--- | :--- |
 | `quick` | Inner loop | `fmt --check`, affected `clippy -D warnings`, `arch-gate`, affected unit tests |
-| `verify` | Pre-commit | Per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, `nextest`, `arch-gate` + live-needle self-tests, DST (>= 256 seeds), flight-recorder replay, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo deny --offline --exclude-dev check bans` + `licenses sources`, `cargo-machete` |
+| `verify` | Pre-commit | Per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, `nextest`, `arch-gate` + live-needle self-tests, native artifact lint (`sqlite3` prepare, `taplo`, `serde_json`), DST (>= 256 seeds), flight-recorder replay, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo deny --offline --exclude-dev check bans` + `licenses sources`, `cargo-machete` |
 | `ci` | Every PR / merge (build-up scope per §22) | `verify` + Dylint domain checks and controls (§14.1), Miri (`L0`/`L2b`), `trybuild` capability/typestate proofs, `kill -9` crash matrix, CLI `--output json` & `--dry-run` contracts, golden wire/hash vectors, `cargo-public-api`, diff `cargo-mutants`, coverage floors, fuzz smoke |
 | `nightly` | Scheduled | Full `cargo-mutants`, `kani` proofs on `L0`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom, `cargo hack --feature-powerset`, `cargo llvm-lines`, instruction-count & latency benchmarks, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
 | `contract` | Scheduled / operator | Read-only external system/hardware contract probes |
@@ -1097,7 +1141,7 @@ disallowed-methods = [
   `# Errors`/`# Panics`/`# Invariants`, intra-doc bracket links, and `#[doc(inline)]` on facade
   re-exports. Inline `//` comments explain *why*, math, or atomic ordering — never restating
   syntax, never commented-out code, and never historical refactoring notes or rule citations.
-  Bare `TODO`s (`TODO(#123): ...` required) and magic numbers are forbidden.
+  Bare `TODO`s (`TODO(#123): ...` required) are forbidden.
 
 ---
 
@@ -1275,7 +1319,8 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
    hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`?
 3. **Closed-world anatomy, zero external docs & zero `mod.rs` (`[ARCH-06]`, `[MOD-01]`):** do
    root entries match §1.2 (`README.md <= 50` lines, zero `docs/`, zero subcrate `.md`), with
-   layer skeletons, zero `mod.rs` anywhere, and zero `build.rs` in `crates/*`?
+   layer skeletons, native artifacts confined to declared directories, zero `mod.rs` anywhere,
+   and zero `build.rs` in `crates/*`?
 4. **`L0` compiler lock & isolated `xtask` (`[ARCH-01]`, `[ARCH-06]`):** does `L0 core` enforce
    `#![cfg_attr(not(test), no_std)]` with empty `[dependencies]`, and does `xtask` satisfy its dependency
    allowlist (verifying `MANIFEST.sha256` via OS `sha256sum`/`shasum`)?
@@ -1300,18 +1345,20 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 11. **Authority & graded interlocks (`[AUTH-01]`–`[AUTH-04]`):** are dangerous actions guarded by
     typestates, active monotonic watchdogs, and value-consumed permits (`trybuild`-proven), with
     `Nominal -> Degraded -> SafeHold -> EmergencyHalt` blast-radius isolation?
-12. **Checked domain math, SI units & plausibility (`[NUM-01]`–`[NUM-05]`):** are `f32`/`f64`,
+12. **Checked domain math, SI units & plausibility (`[NUM-01]`–`[NUM-06]`):** are `f32`/`f64`,
     `usize`, and `core::ops::{Add,Sub,Mul,Div}` excluded from domain quantities; are iterators
     used over cursor math; are money, SI units, `Index`/`Count`/`SizeBytes` strongly typed; are
-    `Clock` and `Entropy` injected; and do feeds enforce freshness and slew-rate plausibility?
+    `Clock` and `Entropy` injected; are semantic literals single-owned constants; and do feeds
+    enforce freshness and slew-rate plausibility?
 13. **State machines, fail-stop & replay (`[FSM-01]`–`[FSM-05]`):** does every state have one
     writer, tested transition matrix, sealed terminals (`supersedes_id`), first-class `Ambiguous`,
     persist-before-effect, cold-start reconciliation, clear `SIGABRT` vs `SafeHold` separation,
     and bit-exact `<project>-replay`?
-14. **Storage & keyed tamper integrity (`[STOR-01]`–`[STOR-05]`, `[WIRE-02]`–`[WIRE-05]`):** are
+14. **Storage & keyed tamper integrity (`[STOR-01]`–`[STOR-07]`, `[WIRE-02]`–`[WIRE-05]`):** are
     write tx short, append-only tables engine-protected, CRC32C bit-rot separated from keyed
-    HMAC/Ed25519 signed checkpoints, durability settings test-verified, and explicit-endianness
-    frames verified before parsing?
+    HMAC/Ed25519 signed checkpoints, durability settings test-verified, explicit-endianness
+    frames verified before parsing, and migrations numbered, checksummed and applied with bound
+    artifact-owned statements?
 15. **Generational arenas & two-plane memory (`[MEM-01]`–`[MEM-05]`):** are hot `core`/`engine`
     paths zero-alloc (proven via external counting allocator) over `FixedArena`/`SlotId`, free of
     `Arc<Mutex<T>>` soup, and paced by bounded batch drains with priority halt lanes?

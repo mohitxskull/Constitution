@@ -25,6 +25,7 @@ mod config;
 mod driver;
 mod error;
 mod flight;
+mod schema;
 
 #[doc(inline)]
 pub use codec::{Recovery, canonical_intent};

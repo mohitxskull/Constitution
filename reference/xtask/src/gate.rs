@@ -1,5 +1,6 @@
 //! Executable architecture gate coordinator (`[LINT-03]`) with live-needle self-tests.
 
+mod artifacts;
 mod budget;
 mod fixtures;
 mod graph;
@@ -31,6 +32,7 @@ pub fn run_all(root: &Path, pinned_version: &str) -> Result<(), Error> {
     check_fixtures_manifest(root)?;
     source::check_tree_rules(root)?;
     manifest::check_dag_and_manifests(root)?;
+    artifacts::check_native_artifacts(root)?;
     Ok(())
 }
 
