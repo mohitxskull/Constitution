@@ -250,3 +250,64 @@ fn overflow_and_clock_regression_fail_closed() {
         .expect("handoff");
     assert!(handoff.consume(NOW).is_err());
 }
+
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    Step(MonotonicNanos, InboundEvent),
+    Claim(MonotonicNanos, CommandId),
+}
+
+fn recorded_states(actions: &[Action]) -> Result<Vec<Vec<u8>>, demo_engine_control::Error> {
+    let mut engine = Engine::new(EngineConfig::try_new(4, 10).expect("bounds"));
+    engine.arm_nominal(MonotonicNanos::new(1)).expect("arm");
+    let mut outbox = Outbox::with_capacity_exact(4);
+    let mut states = Vec::new();
+    for action in actions {
+        match *action {
+            Action::Step(now, event) => engine.step(now, event, &mut outbox)?,
+            Action::Claim(now, id) => {
+                let _authority = engine.claim_dispatch(now, id)?;
+            }
+        }
+        outbox.clear();
+        states.push(engine.state_bytes());
+    }
+    Ok(states)
+}
+
+/// [FSM-05] Replaying the recorded actions reproduces every canonical state.
+#[test]
+fn recorded_actions_replay_bit_exact_and_detect_tampering() {
+    let intent = Intent {
+        command_id: CommandId::try_new(9).expect("id"),
+        step_mm: Millimeters::try_new(3).expect("bounded"),
+        command_hash: Digest::new([4; 32]),
+    };
+    let id = intent.command_id;
+    let actions = [
+        Action::Step(
+            MonotonicNanos::new(2),
+            InboundEvent::SubmitActuation(intent),
+        ),
+        Action::Step(
+            MonotonicNanos::new(3),
+            InboundEvent::IntentPersisted(intent),
+        ),
+        Action::Claim(MonotonicNanos::new(4), id),
+        Action::Step(
+            MonotonicNanos::new(5),
+            InboundEvent::BusTimedOut { command_id: id },
+        ),
+        Action::Step(
+            MonotonicNanos::new(6),
+            InboundEvent::BusConfirmed { command_id: id },
+        ),
+        Action::Step(MonotonicNanos::new(7), InboundEvent::Tick),
+    ];
+    let recorded = recorded_states(&actions).expect("recorded run");
+    assert_eq!(recorded_states(&actions).expect("replay"), recorded);
+    let mut tampered = actions;
+    tampered[4] = Action::Step(MonotonicNanos::new(6), InboundEvent::Tick);
+    let altered = recorded_states(&tampered).expect("altered run still succeeds");
+    assert_ne!(altered.last(), recorded.last(), "tampering must diverge");
+}

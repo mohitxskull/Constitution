@@ -47,6 +47,8 @@ pub struct ParsedCommand {
     pub confirm_token_file: Option<String>,
     /// Dedicated local simulation journal and stable nonzero request key.
     pub journal: Option<(String, u64)>,
+    /// Optional `SQLite` flight journal for exact replay.
+    pub flight_path: Option<String>,
 }
 
 /// Top-level CLI invocation result.
@@ -120,6 +122,12 @@ fn build_actuator_subcommand() -> Command {
                         .requires("journal-path")
                         .value_parser(clap::value_parser!(u64).range(1..))
                         .help("Stable nonzero idempotency key for this journal"),
+                )
+                .arg(
+                    Arg::new("flight-path")
+                        .long("flight-path")
+                        .value_name("DATABASE")
+                        .help("Record engine inputs and the final state in a new SQLite flight journal"),
                 )
                 .arg(
                     Arg::new("dry-run")
@@ -240,6 +248,7 @@ fn parse_actuator(actuator_matches: &clap::ArgMatches) -> Result<Invocation, Err
             .get_one::<String>("journal-path")
             .cloned()
             .zip(step_matches.get_one::<u64>("command-id").copied()),
+        flight_path: step_matches.get_one::<String>("flight-path").cloned(),
     }))
 }
 

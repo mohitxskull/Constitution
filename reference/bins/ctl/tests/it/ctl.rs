@@ -171,3 +171,26 @@ fn journal_preview_and_restart_preserve_original_effect() {
     assert_eq!(conflict.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&conflict.stdout).contains("JournalRejected"));
 }
+
+#[test]
+fn ctl_flight_path_seals_replayable_session() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args([
+            "actuator",
+            "step",
+            "--step-mm",
+            "10",
+            "--output",
+            "json",
+            "--flight-path",
+        ])
+        .arg(&path)
+        .output()
+        .expect("demo-ctl executes");
+    assert!(output.status.success(), "{output:?}");
+    let session = demo_adapter_sqlite::FlightLog::open(&path).expect("sealed journal");
+    assert_eq!(session.actions().len(), 3);
+    assert!(!session.sealed_state().is_empty());
+}

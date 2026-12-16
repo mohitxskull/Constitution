@@ -24,8 +24,11 @@ mod codec;
 mod config;
 mod driver;
 mod error;
+mod flight;
 
 #[doc(inline)]
 pub use codec::{Recovery, canonical_intent};
 #[doc(inline)]
 pub use driver::Journal;
+#[doc(inline)]
+pub use flight::{FlightAction, FlightConfig, FlightLog, FlightSession};

@@ -69,6 +69,40 @@ impl Engine {
         self.config.watchdog_lease_ns_max()
     }
 
+    /// Canonical state snapshot for flight-recorder replay (`[FSM-05]`).
+    ///
+    /// The encoding is versioned, big-endian and ordered by command ID, so two
+    /// processes with the same event history produce identical bytes.
+    #[must_use]
+    pub fn state_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&[1, mode_tag(self.mode)]);
+        out.extend_from_slice(&self.last_time.as_u64().to_be_bytes());
+        match &self.lease {
+            Some(lease) => {
+                out.push(1);
+                out.extend_from_slice(&lease.start().as_u64().to_be_bytes());
+                out.extend_from_slice(&lease.end().as_u64().to_be_bytes());
+            }
+            None => out.push(0),
+        }
+        let count = u32::try_from(self.state.by_id.len()).unwrap_or(u32::MAX);
+        out.extend_from_slice(&count.to_be_bytes());
+        for (&id, &slot) in &self.state.by_id {
+            out.extend_from_slice(&id.as_u64().to_be_bytes());
+            match self.state.arena.get(slot) {
+                Ok(record) => {
+                    out.extend_from_slice(&record.intent.step_mm.as_u32().to_be_bytes());
+                    out.extend_from_slice(record.intent.command_hash.as_bytes());
+                    out.push(lifecycle_tag(record.lifecycle));
+                    out.push(u8::from(record.permit.is_some()));
+                }
+                Err(_) => out.push(0xFF),
+            }
+        }
+        out
+    }
+
     /// Advance deterministic engine state by one sequenced event.
     ///
     /// # Errors
@@ -210,5 +244,24 @@ impl Engine {
         self.state.by_id.insert(id, slot);
         vacancy.commit(OutboundCommand::PersistIntent(intent));
         Ok(())
+    }
+}
+
+const fn mode_tag(mode: OperatingMode) -> u8 {
+    match mode {
+        OperatingMode::Nominal => 0,
+        OperatingMode::Degraded => 1,
+        OperatingMode::SafeHold => 2,
+        OperatingMode::EmergencyHalt => 3,
+    }
+}
+
+const fn lifecycle_tag(state: LifecycleState) -> u8 {
+    match state {
+        LifecycleState::Pending => 0,
+        LifecycleState::Ready => 1,
+        LifecycleState::Dispatched => 2,
+        LifecycleState::Ambiguous => 3,
+        LifecycleState::Completed => 4,
     }
 }

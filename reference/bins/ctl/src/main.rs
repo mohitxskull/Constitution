@@ -3,6 +3,7 @@
 mod cli;
 mod config;
 mod error;
+mod flight;
 mod output;
 mod run;
 

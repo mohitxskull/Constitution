@@ -53,6 +53,7 @@ pub fn demo_engine_control::Engine::claim_dispatch(&mut self, demo_core::time::M
 pub fn demo_engine_control::Engine::halt(&mut self)
 pub const fn demo_engine_control::Engine::mode(&self) -> demo_engine_control::OperatingMode
 pub fn demo_engine_control::Engine::new(demo_engine_control::EngineConfig) -> Self
+pub fn demo_engine_control::Engine::state_bytes(&self) -> alloc::vec::Vec<u8>
 pub fn demo_engine_control::Engine::step(&mut self, demo_core::time::MonotonicNanos, demo_ports::event::InboundEvent, &mut demo_ports::outbox::Outbox) -> core::result::Result<(), demo_engine_control::Error>
 pub const fn demo_engine_control::Engine::watchdog_lease_ns_max(&self) -> u64
 impl core::fmt::Debug for demo_engine_control::Engine

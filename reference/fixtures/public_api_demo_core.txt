@@ -336,6 +336,8 @@ impl demo_core::WatchdogLease
 pub fn demo_core::WatchdogLease::active(&self, demo_core::MonotonicNanos) -> bool
 pub fn demo_core::WatchdogLease::claim(&self, demo_core::MonotonicNanos, &mut core::option::Option<demo_core::ActuationPermit>) -> core::result::Result<demo_core::DispatchPermit<'_>, demo_core::Error>
 pub fn demo_core::WatchdogLease::confirmed(demo_core::MonotonicNanos, u64) -> core::result::Result<Self, demo_core::Error>
+pub const fn demo_core::WatchdogLease::end(&self) -> demo_core::MonotonicNanos
+pub const fn demo_core::WatchdogLease::start(&self) -> demo_core::MonotonicNanos
 impl core::fmt::Debug for demo_core::WatchdogLease
 pub fn demo_core::WatchdogLease::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for demo_core::WatchdogLease

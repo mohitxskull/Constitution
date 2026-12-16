@@ -21,7 +21,7 @@ impl RuntimeConfig {
     ///
     /// Returns a typed [`Error`] if any static bound fails validation.
     pub fn default_bounded() -> Result<Self, Error> {
-        let engine = EngineConfig::try_new(64, 1_000_000).map_err(|err| {
+        let engine = EngineConfig::try_new(64, 1_000_000_000).map_err(|err| {
             Error::new(
                 ErrorKind::InvalidInput,
                 "CONFIG",

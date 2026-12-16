@@ -40,6 +40,18 @@ impl WatchdogLease {
         self.start <= now && now < self.end
     }
 
+    /// Start of the half-open grant interval.
+    #[must_use]
+    pub const fn start(&self) -> MonotonicNanos {
+        self.start
+    }
+
+    /// Exclusive end of the grant interval.
+    #[must_use]
+    pub const fn end(&self) -> MonotonicNanos {
+        self.end
+    }
+
     /// Transfer the stored approval only after the time check succeeds.
     ///
     /// # Errors

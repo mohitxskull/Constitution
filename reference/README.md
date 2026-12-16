@@ -19,6 +19,8 @@ cargo xtask coverage # Production-crate line-coverage floor (85%)
 cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build of demo-ctl
 ```
 
+Record a session with `--flight-path <new.db>` on `demo-ctl actuator step`; verify it with `demo-replay flight verify --journal-path <new.db>`.
+
 ## One-time provisioning from this directory
 
 Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny,

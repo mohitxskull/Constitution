@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## v1.9
+- Added canonical engine state encoding, a sealed SQLite flight journal, and a `demo-replay` verifier wired into the reference workspace; replay rejects unsealed or divergent sessions.
 - Added Kani proofs for bounded arithmetic, generational handle reuse, lease-bounded single-use claims and sealed terminal states; wired Miri for `L0`/`L2b` into the reference CI lane and mutation testing into an `xtask mutants` lane. All 60 core mutants are caught.
 - Added a seeded `cargo-fuzz` target for the wire decoder, asserting accepted frames are canonical, with a smoke run in reference CI.
 - Added manifested `cargo-public-api` snapshots for every library crate and an `xtask public-api` drift gate in CI; a live injected-line control confirmed it fails closed.

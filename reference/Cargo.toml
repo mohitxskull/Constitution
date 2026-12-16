@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "bins/ctl",
+    "bins/replay",
     "crates/adapter-memory",
     "crates/adapter-sqlite",
     "crates/core",

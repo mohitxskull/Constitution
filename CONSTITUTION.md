@@ -696,10 +696,12 @@ pub fn transition(
   failures fail-stop via `SIGABRT` (`134`) in release builds, causing the **out-of-process
   supervisor and hardware dead-man watchdog** (whose lease expires without renewal) to drop
   physical hardware into fail-safe state.
-- **[FSM-05] `[test]` Flight-recorder bit-exact replay:** Journal every sequenced `InboundEvent`
-  and `MonotonicNanos` timestamp so `bins/replay` (`<project>-replay`) reproduces any production
-  session, near-miss, or incident offline **bit-for-bit**, asserting identical state digests and
-  `Outbox` effects.
+- **[FSM-05] `[test]` Flight-recorder bit-exact replay:** Journal every state-mutating engine
+  input in order, including sequenced `InboundEvent`s, `MonotonicNanos` timestamps and permit
+  claims, so `bins/replay` (`<project>-replay`) reproduces any production session, near-miss, or
+  incident offline **bit-for-bit**. Seal the canonical final state at session end. Replay rejects
+  unsealed, gapped or malformed journals and compares the recomputed state exactly, never
+  regenerating the seal. Also compare `Outbox` effects where the journal records them.
 
 ---
 

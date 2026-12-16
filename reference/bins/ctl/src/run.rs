@@ -8,9 +8,10 @@ use demo_core::{CommandId, Millimeters};
 use demo_engine_control::Engine;
 use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
 
-use crate::cli::ParsedCommand;
+use crate::cli::{OutputFormat, ParsedCommand};
 use crate::config::RuntimeConfig;
 use crate::error::{Error, ErrorKind};
+use crate::flight::Recorder;
 use crate::output;
 
 /// Execute a validated CLI command and map outcomes to the total exit-code contract.
@@ -99,143 +100,182 @@ fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
 }
 
 fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millimeters) -> ExitCode {
-    let mut engine = Engine::new(config.engine);
-
-    let mut outbox = Outbox::with_capacity_exact(16);
     let Ok(command_id) = CommandId::try_new(command.journal.as_ref().map_or(1, |(_, id)| *id))
     else {
         return ExitCode::from(1);
     };
     let intent = canonical_intent(command_id, step_mm);
-    let mut driver = match prepare(config, command, intent) {
-        Ok(Some(driver)) => driver,
-        Ok(None) => {
-            output::emit_success(command.output, step_mm.as_u32(), false, 0);
-            return ExitCode::SUCCESS;
-        }
-        Err(err) => {
-            output::emit_error(
-                command.output,
-                "STOR-02",
-                "JournalRejected",
-                &err.to_string(),
-                "verify journal, command ID and original parameters before retry",
-            );
-            return ExitCode::from(4);
-        }
+    let outcome = match Session::open(config, command, intent) {
+        Ok(Some(mut session)) => session.run(intent),
+        Ok(None) => Ok(0),
+        Err(exit) => Err(exit),
     };
-    execute_intent(&mut engine, &mut driver, command, intent, &mut outbox)
+    match outcome {
+        Ok(count) => {
+            output::emit_success(command.output, step_mm.as_u32(), false, count);
+            ExitCode::SUCCESS
+        }
+        Err(exit) => exit,
+    }
 }
 
-fn execute_intent(
-    engine: &mut Engine,
-    driver: &mut Backend,
-    command: &ParsedCommand,
-    intent: demo_core::Intent,
-    outbox: &mut Outbox,
-) -> ExitCode {
-    let step_mm = intent.step_mm;
-    let clock = SessionClock::start();
-    let now = clock.sample();
-    if let Err(err) = engine.arm_nominal(now) {
-        output::emit_error(
-            command.output,
-            "AUTH-02",
-            "LeaseDenied",
-            &err.to_string(),
-            "check startup lease bounds",
-        );
-        return ExitCode::from(5);
-    }
-    if let Err(err) = engine.step(now, InboundEvent::SubmitActuation(intent), outbox) {
-        output::emit_error(
-            command.output,
-            "AUTH-04",
-            "PolicyDenied",
-            &err.to_string(),
-            "reduce displacement or verify interlock state via `--dry-run`",
-        );
-        return ExitCode::from(5);
-    }
-    let [OutboundCommand::PersistIntent(pending)] = outbox.as_slice() else {
-        return ExitCode::from(5);
-    };
-    let receipt = *pending;
-    if let Err(err) = driver.store().persist_intent(receipt) {
-        output::emit_error(
-            command.output,
-            "STOR-01",
-            "IntentRejected",
-            &err.to_string(),
-            "retry the original pending ID and parameters before starting new work",
-        );
-        return ExitCode::from(4);
-    }
-    outbox.clear();
-    if let Err(err) = engine.step(
-        clock.sample(),
-        InboundEvent::IntentPersisted(receipt),
-        outbox,
-    ) {
-        output::emit_error(
-            command.output,
-            "FSM-01",
-            "DomainHalt",
-            &err.to_string(),
-            "inspect durable journal and reconcile ambiguous intents",
-        );
-        return ExitCode::from(5);
-    }
-    let [OutboundCommand::DispatchReady { command_id: ready }] = outbox.as_slice() else {
-        return ExitCode::from(5);
-    };
-    let count = match dispatch(engine, driver, command, *ready, &clock) {
-        Ok(count) => count,
-        Err(exit) => return exit,
-    };
-    output::emit_success(command.output, step_mm.as_u32(), false, count);
-    ExitCode::SUCCESS
+struct Session<'a> {
+    engine: Engine,
+    driver: Backend,
+    command: &'a ParsedCommand,
+    clock: SessionClock,
+    outbox: Outbox,
+    recorder: Recorder,
 }
 
-fn dispatch(
-    engine: &mut Engine,
-    driver: &mut Backend,
-    command: &ParsedCommand,
-    ready: CommandId,
-    clock: &SessionClock,
-) -> Result<usize, ExitCode> {
-    let permit = match engine.claim_dispatch(clock.sample(), ready) {
-        Ok(permit) => permit,
-        Err(err) => {
+impl<'a> Session<'a> {
+    fn open(
+        config: RuntimeConfig,
+        command: &'a ParsedCommand,
+        intent: demo_core::Intent,
+    ) -> Result<Option<Self>, ExitCode> {
+        let mut engine = Engine::new(config.engine);
+        let driver = match prepare(config, command, intent) {
+            Ok(Some(driver)) => driver,
+            Ok(None) => return Ok(None),
+            Err(err) => {
+                output::emit_error(
+                    command.output,
+                    "STOR-02",
+                    "JournalRejected",
+                    &err.to_string(),
+                    "verify journal, command ID and original parameters before retry",
+                );
+                return Err(ExitCode::from(4));
+            }
+        };
+        let clock = SessionClock::start();
+        let now = clock.sample();
+        if let Err(err) = engine.arm_nominal(now) {
             output::emit_error(
                 command.output,
                 "AUTH-02",
-                "DispatchDenied",
+                "LeaseDenied",
                 &err.to_string(),
-                "check lease and interlock",
+                "check startup lease bounds",
             );
             return Err(ExitCode::from(5));
         }
-    };
-    let result = match driver {
-        Backend::Memory(memory) => memory.transmit(permit, clock.sample()).map(|()| 1),
-        Backend::Local(journal) => journal.apply(permit, || clock.sample()).map(usize::from),
-    };
-    result.map_err(|err| {
-        let (rule, kind, status) = match (err.kind(), &driver) {
-            (demo_ports::PortErrorKind::Auth, _) => ("AUTH-02", "DispatchDenied", 5),
-            (_, Backend::Local(_)) => ("STOR-01", "JournalRejected", 4),
-            (_, Backend::Memory(_)) => ("WIRE-02", "Connectivity", 4),
+        let recorder = Recorder::open(command, config, now)?;
+        Ok(Some(Self {
+            engine,
+            driver,
+            command,
+            clock,
+            outbox: Outbox::with_capacity_exact(16),
+            recorder,
+        }))
+    }
+
+    fn run(&mut self, intent: demo_core::Intent) -> Result<usize, ExitCode> {
+        let now = self.clock.sample();
+        let submit = InboundEvent::SubmitActuation(intent);
+        self.recorder.step(now, submit)?;
+        if let Err(err) = self.engine.step(now, submit, &mut self.outbox) {
+            return Err(step_failure(self.command.output, &err));
+        }
+        let [OutboundCommand::PersistIntent(pending)] = self.outbox.as_slice() else {
+            return Err(ExitCode::from(5));
         };
-        output::emit_error(
-            command.output,
-            rule,
-            kind,
-            &err.to_string(),
-            "reconcile before retrying",
-        );
-        ExitCode::from(status)
-    })
+        let receipt = *pending;
+        if let Err(err) = self.driver.store().persist_intent(receipt) {
+            return Err(store_failure(self.command.output, &err));
+        }
+        self.outbox.clear();
+        let committed = self.clock.sample();
+        let persisted = InboundEvent::IntentPersisted(receipt);
+        self.recorder.step(committed, persisted)?;
+        if let Err(err) = self.engine.step(committed, persisted, &mut self.outbox) {
+            return Err(transition_failure(self.command.output, &err));
+        }
+        let [OutboundCommand::DispatchReady { command_id: ready }] = self.outbox.as_slice() else {
+            return Err(ExitCode::from(5));
+        };
+        let ready = *ready;
+        let claimed_at = self.clock.sample();
+        self.recorder.claim(claimed_at, ready)?;
+        let permit = match self.engine.claim_dispatch(claimed_at, ready) {
+            Ok(permit) => permit,
+            Err(err) => return Err(claim_failure(self.command.output, &err)),
+        };
+        let result = match &mut self.driver {
+            Backend::Memory(memory) => memory.transmit(permit, self.clock.sample()).map(|()| 1),
+            Backend::Local(journal) => journal
+                .apply(permit, || self.clock.sample())
+                .map(usize::from),
+        };
+        let count = match result {
+            Ok(count) => count,
+            Err(err) => return Err(dispatch_failure(self.command.output, &err, &self.driver)),
+        };
+        self.recorder.seal(&self.engine)?;
+        Ok(count)
+    }
+}
+
+fn step_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
+    output::emit_error(
+        format,
+        "AUTH-04",
+        "PolicyDenied",
+        &err.to_string(),
+        "reduce displacement or verify interlock state via `--dry-run`",
+    );
+    ExitCode::from(5)
+}
+
+fn transition_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
+    output::emit_error(
+        format,
+        "FSM-01",
+        "DomainHalt",
+        &err.to_string(),
+        "inspect durable journal and reconcile ambiguous intents",
+    );
+    ExitCode::from(5)
+}
+
+fn claim_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
+    output::emit_error(
+        format,
+        "AUTH-02",
+        "DispatchDenied",
+        &err.to_string(),
+        "check lease and interlock",
+    );
+    ExitCode::from(5)
+}
+
+fn store_failure(format: OutputFormat, err: &demo_ports::Error) -> ExitCode {
+    output::emit_error(
+        format,
+        "STOR-01",
+        "IntentRejected",
+        &err.to_string(),
+        "retry the original pending ID and parameters before starting new work",
+    );
+    ExitCode::from(4)
+}
+
+fn dispatch_failure(format: OutputFormat, err: &demo_ports::Error, driver: &Backend) -> ExitCode {
+    let (rule, kind, status) = match (err.kind(), driver) {
+        (demo_ports::PortErrorKind::Auth, _) => ("AUTH-02", "DispatchDenied", 5),
+        (_, Backend::Local(_)) => ("STOR-01", "JournalRejected", 4),
+        (_, Backend::Memory(_)) => ("WIRE-02", "Connectivity", 4),
+    };
+    output::emit_error(
+        format,
+        rule,
+        kind,
+        &err.to_string(),
+        "reconcile before retrying",
+    );
+    ExitCode::from(status)
 }
 
 enum Backend {
