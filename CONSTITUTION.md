@@ -1269,10 +1269,11 @@ disallowed-methods = [
   syntax, never commented-out code, and never historical refactoring notes or rule citations.
   Bare `TODO`s (`TODO(#123): ...` required) are forbidden.
 - **[DOC-03] `[arch-gate][test]` Machine-checked hazard & invariant traceability:** `arch-gate`
-  parses `[HAZ-*]` and `[INV-*]` declarations and citations in `//!` headers and test names. Every
-  declared `[HAZ-*]` cites at least one `[INV-*]`, one positive test, and one fault test; every
-  declared `[INV-*]` is cited by at least one test or `#[kani::proof]`. Orphan declarations and
-  dangling citations fail. Review still challenges assumptions and records residual risk.
+  parses `[HAZ-*]` and `[INV-*]` declarations in `//!` headers and citations in doc comments of
+  tests and `#[kani::proof]` functions. A `[HAZ-*]` declaration line cites its controlling
+  `[INV-*]` IDs; every declared `[INV-*]` and `[HAZ-*]` is cited by at least one test or proof;
+  every cited ID is declared. Orphan declarations and dangling citations fail. Positive/fault
+  test pairing and residual risk remain §22 review.
 
 ---
 

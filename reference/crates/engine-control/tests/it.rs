@@ -19,6 +19,7 @@ fn setup() -> (Engine, CommandId, Intent, Outbox) {
 
 const NOW: MonotonicNanos = MonotonicNanos::new(1);
 
+/// [INV-ENG-03] A capacity error preserves the prior outbox and command lifecycle.
 #[test]
 fn submit_full_queue_preserves_retry() {
     let (mut engine, _, request, mut output) = setup();
@@ -56,6 +57,7 @@ fn persisted_full_queue_preserves_retry() {
     ));
 }
 
+/// [INV-ENG-01] Dispatch follows only a durable intent confirmation.
 #[test]
 fn persisted_after_halt_never_dispatches() {
     let (mut engine, _, request, mut output) = setup();
@@ -87,6 +89,7 @@ fn ready() -> (Engine, Intent, Outbox) {
     (engine, intent, output)
 }
 
+/// [INV-ENG-04] [HAZ-ENG-01] A matching receipt releases exactly one permit.
 #[test]
 fn dispatch_claim_requires_matching_receipt_and_is_single_use() {
     let (mut engine, id, intent, mut output) = setup();
@@ -216,6 +219,7 @@ fn duplicate_and_capacity_failure_leave_original_pending() {
     );
 }
 
+/// [INV-ENG-02] Watchdog renewals emit only outside a halted mode.
 #[test]
 fn renewal_request_does_not_extend_expired_grant() {
     let (mut engine, intent, mut output) = ready();

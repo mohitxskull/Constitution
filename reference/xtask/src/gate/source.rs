@@ -38,6 +38,7 @@ pub fn check_tree_rules(root: &Path) -> Result<(), Error> {
             walk_dir(&dir, root, &mut files)?;
         }
     }
+    super::traceability::check(&files)?;
     super::budget::check(root, &files)
 }
 

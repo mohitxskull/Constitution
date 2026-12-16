@@ -8,6 +8,7 @@ pub(crate) mod manifest;
 mod root;
 pub(crate) mod source;
 mod syntax;
+mod traceability;
 
 use std::path::Path;
 

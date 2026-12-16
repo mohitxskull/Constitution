@@ -45,6 +45,7 @@ fn actions() -> Vec<FlightAction> {
 
 const SEAL: &[u8] = &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+/// [INV-FLIGHT-02] A session replays only after exactly one terminal seal.
 #[test]
 fn sealed_session_round_trips_every_action() {
     let dir = tempfile::tempdir().expect("dir");
@@ -132,6 +133,7 @@ fn malformed_or_incomplete_journals_are_rejected() {
     }
 }
 
+/// [INV-FLIGHT-01] Recorded actions keep contiguous immutable sequence numbers.
 #[test]
 fn recorded_rows_are_append_only() {
     let dir = tempfile::tempdir().expect("dir");

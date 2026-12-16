@@ -538,6 +538,30 @@ fn needle_dangling_constitution_reference_rejected() {
 }
 
 #[test]
+fn needle_untraced_invariant_or_hazard_rejected() {
+    let dir = temp_dir("traceability");
+    let member = dir.join("crates/demo/src");
+    fs::create_dir_all(&member).expect("src");
+    let path = member.join("lib.rs");
+    let header = "//! # Invariants\n//!\n//! - [INV-DEMO-01] bounded.\n";
+    let traced = format!("{header}\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {{}}\n");
+    let uncontrolled = "//! # Invariants\n//!\n//! - [INV-DEMO-01] bounded.\n//! - [HAZ-DEMO-01] loss without control.\n\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {}\n\n/// [HAZ-DEMO-01]\n#[test]\nfn loss() {}\n";
+    let controlled = uncontrolled.replace("loss without control", "loss; control [INV-DEMO-01]");
+    fs::write(&path, header).expect("source");
+    let err = super::traceability::check(std::slice::from_ref(&path)).expect_err("untraced");
+    assert_eq!(err.rule_id(), "DOC-03");
+    fs::write(&path, &traced).expect("source");
+    super::traceability::check(std::slice::from_ref(&path)).expect("traced");
+    fs::write(&path, uncontrolled).expect("source");
+    let err =
+        super::traceability::check(std::slice::from_ref(&path)).expect_err("uncontrolled hazard");
+    assert_eq!(err.rule_id(), "DOC-03");
+    fs::write(&path, controlled).expect("source");
+    super::traceability::check(&[path]).expect("controlled hazard");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
 fn needle_duplicate_constitution_rule_and_broken_anchor_rejected() {
     let dir = temp_dir("constitution_self_check");
     fs::write(

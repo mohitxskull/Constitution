@@ -143,6 +143,7 @@ mod tests {
     }
 
     #[test]
+    /// [INV-DST-01] Identical seeds produce bit-identical commands and states.
     fn dst_256_seeds_are_bit_exact_repeatable() {
         for seed in 1_u64..=256 {
             let run_a = run_seeded_simulation(seed, 8).expect("simulation A must succeed");
@@ -153,6 +154,7 @@ mod tests {
 
     /// The nightly DST minimum, replayed from the record after every action.
     #[test]
+    /// [INV-DST-01] Ten thousand seeds replay bit-exactly at every step.
     fn dst_10k_seeds_replay_bit_exact_every_step() {
         for seed in 1_u64..=10_000 {
             let recorded = record(seed, 8).expect("recorded run must succeed");

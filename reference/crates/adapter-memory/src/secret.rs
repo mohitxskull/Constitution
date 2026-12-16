@@ -39,6 +39,7 @@ impl Drop for SecretKey {
 mod tests {
     use super::*;
 
+    /// [INV-ADAPT-01] Debug output is constant while key material stays zeroizing.
     #[test]
     fn secret_key_debug_never_exposes_bytes() {
         let key = SecretKey::new([0xAB; 32]);

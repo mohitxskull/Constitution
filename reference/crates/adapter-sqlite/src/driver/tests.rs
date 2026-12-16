@@ -23,6 +23,7 @@ fn apply(journal: &mut Journal, intent: Intent) -> Result<bool, Error> {
     journal.apply(permit, || now)
 }
 
+/// [INV-SQL-01] Each key names one immutable intent and at most one local effect.
 #[test]
 fn journal_requires_exact_intents_and_retains_history() {
     let dir = tempfile::tempdir().expect("directory");
@@ -179,6 +180,7 @@ fn journal_crash_matrix_recovers_committed_prefix() {
     }
 }
 
+/// [INV-SQL-02] Only a matching committed intent may produce an effect.
 #[test]
 fn pending_intent_blocks_new_work_across_connections() {
     let dir = tempfile::tempdir().expect("directory");

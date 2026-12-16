@@ -80,6 +80,7 @@ impl HsmKeyId {
 mod tests {
     use super::*;
 
+    /// [INV-CORE-03] Key handles stay opaque, non-zero and never carry raw secret bytes.
     #[test]
     fn hsm_key_handle_rejects_zero_and_round_trips() {
         assert_eq!(

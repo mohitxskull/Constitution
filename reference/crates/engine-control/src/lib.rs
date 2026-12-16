@@ -10,6 +10,7 @@
 //!   Observed time and safety revocations never roll back.
 //! - `[INV-ENG-04]`: [`Engine::claim_dispatch`] releases one permit per matching durable
 //!   intent only during a live lease and before any halt.
+//! - `[HAZ-ENG-01]`: duplicate bus ACK releases a second permit; control `[INV-ENG-04]`.
 //!
 //! # Threat Model
 //!
