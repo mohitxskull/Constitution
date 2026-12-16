@@ -4,17 +4,15 @@
 
 ## Start a new system
 
-This standard certifies new systems only; in-place retrofit is not a conforming use. Copy `CONSTITUTION.md` into a new repository root and bind coding agents automatically via `AGENTS.md`:
+This standard certifies new systems only; in-place retrofit is not a conforming use. Generate a standalone foundation from this repository:
 
 ```bash
-cp /path/to/CONSTITUTION.md ./CONSTITUTION.md
-
-cat > AGENTS.md << 'EOF'
-# Repository Law
-All architecture, planning, code changes, refactoring, and reviews in this repository are strictly governed by `./CONSTITUTION.md`.
-Read `./CONSTITUTION.md` before planning, writing, or reviewing code; resolve every decision by its §0.3 protocols and reject any change that violates §22.
-EOF
+git clone https://github.com/mohitxskull/Constitution.git
+cd Constitution/reference
+cargo xtask new --name <project> --destination <path>
 ```
+
+The generator renames the workspace, materializes the pinned constitution, regenerates the lockfile, API snapshots and manifests, and runs the generated project's own `quick` and `verify` before accepting it. Then `cd <path>`, `git init`, and begin Stage 0 (operating envelope, glossary, hazards and config schema).
 
 ## Run the reference checks
 
