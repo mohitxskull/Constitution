@@ -1,0 +1,353 @@
+pub mod demo_core
+pub enum demo_core::Effect
+pub demo_core::Effect::OfferDispatch
+pub demo_core::Effect::OfferDispatch::command_id: demo_core::CommandId
+pub demo_core::Effect::QueryAuthoritativeState
+pub demo_core::Effect::QueryAuthoritativeState::command_id: demo_core::CommandId
+impl core::clone::Clone for demo_core::Effect
+pub fn demo_core::Effect::clone(&self) -> demo_core::Effect
+impl core::cmp::Eq for demo_core::Effect
+impl core::cmp::PartialEq for demo_core::Effect
+pub fn demo_core::Effect::eq(&self, &demo_core::Effect) -> bool
+impl core::fmt::Debug for demo_core::Effect
+pub fn demo_core::Effect::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_core::Effect
+impl core::marker::StructuralPartialEq for demo_core::Effect
+impl core::marker::Freeze for demo_core::Effect
+impl core::marker::Send for demo_core::Effect
+impl core::marker::Sync for demo_core::Effect
+impl core::marker::Unpin for demo_core::Effect
+impl core::marker::UnsafeUnpin for demo_core::Effect
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Effect
+impl core::panic::unwind_safe::UnwindSafe for demo_core::Effect
+pub enum demo_core::ErrorKind
+pub demo_core::ErrorKind::BoundExceeded
+pub demo_core::ErrorKind::CapacityExceeded
+pub demo_core::ErrorKind::IllegalTransition
+pub demo_core::ErrorKind::NumericOverflow
+pub demo_core::ErrorKind::PolicyDenied
+pub demo_core::ErrorKind::StaleHandle
+impl core::clone::Clone for demo_core::ErrorKind
+pub fn demo_core::ErrorKind::clone(&self) -> demo_core::ErrorKind
+impl core::cmp::Eq for demo_core::ErrorKind
+impl core::cmp::PartialEq for demo_core::ErrorKind
+pub fn demo_core::ErrorKind::eq(&self, &demo_core::ErrorKind) -> bool
+impl core::fmt::Debug for demo_core::ErrorKind
+pub fn demo_core::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_core::ErrorKind
+impl core::marker::StructuralPartialEq for demo_core::ErrorKind
+impl core::marker::Freeze for demo_core::ErrorKind
+impl core::marker::Send for demo_core::ErrorKind
+impl core::marker::Sync for demo_core::ErrorKind
+impl core::marker::Unpin for demo_core::ErrorKind
+impl core::marker::UnsafeUnpin for demo_core::ErrorKind
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::ErrorKind
+impl core::panic::unwind_safe::UnwindSafe for demo_core::ErrorKind
+pub enum demo_core::LifecycleEvent
+pub demo_core::LifecycleEvent::Confirmed
+pub demo_core::LifecycleEvent::DispatchClaimed
+pub demo_core::LifecycleEvent::PersistCommitted
+pub demo_core::LifecycleEvent::PersistCommitted::command_id: demo_core::CommandId
+pub demo_core::LifecycleEvent::TransportTimeout
+pub demo_core::LifecycleEvent::TransportTimeout::command_id: demo_core::CommandId
+impl core::clone::Clone for demo_core::LifecycleEvent
+pub fn demo_core::LifecycleEvent::clone(&self) -> demo_core::LifecycleEvent
+impl core::cmp::Eq for demo_core::LifecycleEvent
+impl core::cmp::PartialEq for demo_core::LifecycleEvent
+pub fn demo_core::LifecycleEvent::eq(&self, &demo_core::LifecycleEvent) -> bool
+impl core::fmt::Debug for demo_core::LifecycleEvent
+pub fn demo_core::LifecycleEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_core::LifecycleEvent
+impl core::marker::StructuralPartialEq for demo_core::LifecycleEvent
+impl core::marker::Freeze for demo_core::LifecycleEvent
+impl core::marker::Send for demo_core::LifecycleEvent
+impl core::marker::Sync for demo_core::LifecycleEvent
+impl core::marker::Unpin for demo_core::LifecycleEvent
+impl core::marker::UnsafeUnpin for demo_core::LifecycleEvent
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::LifecycleEvent
+impl core::panic::unwind_safe::UnwindSafe for demo_core::LifecycleEvent
+pub enum demo_core::LifecycleState
+pub demo_core::LifecycleState::Ambiguous
+pub demo_core::LifecycleState::Completed
+pub demo_core::LifecycleState::Dispatched
+pub demo_core::LifecycleState::Pending
+pub demo_core::LifecycleState::Ready
+impl core::clone::Clone for demo_core::LifecycleState
+pub fn demo_core::LifecycleState::clone(&self) -> demo_core::LifecycleState
+impl core::cmp::Eq for demo_core::LifecycleState
+impl core::cmp::PartialEq for demo_core::LifecycleState
+pub fn demo_core::LifecycleState::eq(&self, &demo_core::LifecycleState) -> bool
+impl core::fmt::Debug for demo_core::LifecycleState
+pub fn demo_core::LifecycleState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_core::LifecycleState
+impl core::marker::StructuralPartialEq for demo_core::LifecycleState
+impl core::marker::Freeze for demo_core::LifecycleState
+impl core::marker::Send for demo_core::LifecycleState
+impl core::marker::Sync for demo_core::LifecycleState
+impl core::marker::Unpin for demo_core::LifecycleState
+impl core::marker::UnsafeUnpin for demo_core::LifecycleState
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::LifecycleState
+impl core::panic::unwind_safe::UnwindSafe for demo_core::LifecycleState
+pub struct demo_core::ActuationPermit
+impl demo_core::ActuationPermit
+pub const fn demo_core::ActuationPermit::consume(self) -> demo_core::Intent
+impl core::fmt::Debug for demo_core::ActuationPermit
+pub fn demo_core::ActuationPermit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_core::ActuationPermit
+impl core::marker::Send for demo_core::ActuationPermit
+impl core::marker::Sync for demo_core::ActuationPermit
+impl core::marker::Unpin for demo_core::ActuationPermit
+impl core::marker::UnsafeUnpin for demo_core::ActuationPermit
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::ActuationPermit
+impl core::panic::unwind_safe::UnwindSafe for demo_core::ActuationPermit
+pub struct demo_core::CommandId(_)
+impl demo_core::CommandId
+pub const fn demo_core::CommandId::as_u64(self) -> u64
+pub const fn demo_core::CommandId::try_new(u64) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::CommandId
+pub fn demo_core::CommandId::clone(&self) -> demo_core::CommandId
+impl core::cmp::Eq for demo_core::CommandId
+impl core::cmp::Ord for demo_core::CommandId
+pub fn demo_core::CommandId::cmp(&self, &demo_core::CommandId) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::CommandId
+pub fn demo_core::CommandId::eq(&self, &demo_core::CommandId) -> bool
+impl core::cmp::PartialOrd for demo_core::CommandId
+pub fn demo_core::CommandId::partial_cmp(&self, &demo_core::CommandId) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::CommandId
+pub fn demo_core::CommandId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::CommandId
+pub fn demo_core::CommandId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::CommandId
+impl core::marker::StructuralPartialEq for demo_core::CommandId
+impl core::marker::Freeze for demo_core::CommandId
+impl core::marker::Send for demo_core::CommandId
+impl core::marker::Sync for demo_core::CommandId
+impl core::marker::Unpin for demo_core::CommandId
+impl core::marker::UnsafeUnpin for demo_core::CommandId
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::CommandId
+impl core::panic::unwind_safe::UnwindSafe for demo_core::CommandId
+pub struct demo_core::Digest(_)
+impl demo_core::Digest
+pub const fn demo_core::Digest::as_bytes(&self) -> &[u8; 32]
+pub const fn demo_core::Digest::new([u8; 32]) -> Self
+impl core::clone::Clone for demo_core::Digest
+pub fn demo_core::Digest::clone(&self) -> demo_core::Digest
+impl core::cmp::Eq for demo_core::Digest
+impl core::cmp::Ord for demo_core::Digest
+pub fn demo_core::Digest::cmp(&self, &demo_core::Digest) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::Digest
+pub fn demo_core::Digest::eq(&self, &demo_core::Digest) -> bool
+impl core::cmp::PartialOrd for demo_core::Digest
+pub fn demo_core::Digest::partial_cmp(&self, &demo_core::Digest) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::Digest
+pub fn demo_core::Digest::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::Digest
+pub fn demo_core::Digest::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::Digest
+impl core::marker::StructuralPartialEq for demo_core::Digest
+impl core::marker::Freeze for demo_core::Digest
+impl core::marker::Send for demo_core::Digest
+impl core::marker::Sync for demo_core::Digest
+impl core::marker::Unpin for demo_core::Digest
+impl core::marker::UnsafeUnpin for demo_core::Digest
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Digest
+impl core::panic::unwind_safe::UnwindSafe for demo_core::Digest
+pub struct demo_core::DispatchPermit<'lease>
+impl demo_core::DispatchPermit<'_>
+pub fn demo_core::DispatchPermit<'_>::consume(self, demo_core::MonotonicNanos) -> core::result::Result<demo_core::Intent, demo_core::Error>
+impl<'lease> core::fmt::Debug for demo_core::DispatchPermit<'lease>
+pub fn demo_core::DispatchPermit<'lease>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'lease> core::marker::Freeze for demo_core::DispatchPermit<'lease>
+impl<'lease> core::marker::Send for demo_core::DispatchPermit<'lease>
+impl<'lease> core::marker::Sync for demo_core::DispatchPermit<'lease>
+impl<'lease> core::marker::Unpin for demo_core::DispatchPermit<'lease>
+impl<'lease> core::marker::UnsafeUnpin for demo_core::DispatchPermit<'lease>
+impl<'lease> core::panic::unwind_safe::RefUnwindSafe for demo_core::DispatchPermit<'lease>
+impl<'lease> core::panic::unwind_safe::UnwindSafe for demo_core::DispatchPermit<'lease>
+pub struct demo_core::Error
+impl demo_core::Error
+pub const fn demo_core::Error::bound(&self) -> u64
+pub const fn demo_core::Error::kind(&self) -> demo_core::ErrorKind
+pub const fn demo_core::Error::new(demo_core::ErrorKind, u64) -> Self
+impl core::clone::Clone for demo_core::Error
+pub fn demo_core::Error::clone(&self) -> demo_core::Error
+impl core::cmp::Eq for demo_core::Error
+impl core::cmp::PartialEq for demo_core::Error
+pub fn demo_core::Error::eq(&self, &demo_core::Error) -> bool
+impl core::error::Error for demo_core::Error
+impl core::fmt::Debug for demo_core::Error
+pub fn demo_core::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for demo_core::Error
+pub fn demo_core::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for demo_core::Error
+impl core::marker::Freeze for demo_core::Error
+impl core::marker::Send for demo_core::Error
+impl core::marker::Sync for demo_core::Error
+impl core::marker::Unpin for demo_core::Error
+impl core::marker::UnsafeUnpin for demo_core::Error
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Error
+impl core::panic::unwind_safe::UnwindSafe for demo_core::Error
+pub struct demo_core::FixedArena<T>
+impl<T> demo_core::FixedArena<T>
+pub fn demo_core::FixedArena<T>::get(&self, demo_core::SlotId) -> core::result::Result<&T, demo_core::Error>
+pub fn demo_core::FixedArena<T>::get_mut(&mut self, demo_core::SlotId) -> core::result::Result<&mut T, demo_core::Error>
+pub fn demo_core::FixedArena<T>::insert(&mut self, T) -> core::result::Result<demo_core::SlotId, demo_core::Error>
+pub fn demo_core::FixedArena<T>::remove(&mut self, demo_core::SlotId) -> core::result::Result<T, demo_core::Error>
+pub fn demo_core::FixedArena<T>::with_capacity_exact(u32) -> Self
+impl<T: core::fmt::Debug> core::fmt::Debug for demo_core::FixedArena<T>
+pub fn demo_core::FixedArena<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::marker::Freeze for demo_core::FixedArena<T>
+impl<T> core::marker::Send for demo_core::FixedArena<T> where T: core::marker::Send
+impl<T> core::marker::Sync for demo_core::FixedArena<T> where T: core::marker::Sync
+impl<T> core::marker::Unpin for demo_core::FixedArena<T> where T: core::marker::Unpin
+impl<T> core::marker::UnsafeUnpin for demo_core::FixedArena<T>
+impl<T> core::panic::unwind_safe::RefUnwindSafe for demo_core::FixedArena<T> where T: core::panic::unwind_safe::RefUnwindSafe
+impl<T> core::panic::unwind_safe::UnwindSafe for demo_core::FixedArena<T> where T: core::panic::unwind_safe::UnwindSafe
+pub struct demo_core::HsmKeyId(_)
+impl demo_core::HsmKeyId
+pub const fn demo_core::HsmKeyId::as_u32(self) -> u32
+pub const fn demo_core::HsmKeyId::try_new(u32) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::clone(&self) -> demo_core::HsmKeyId
+impl core::cmp::Eq for demo_core::HsmKeyId
+impl core::cmp::Ord for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::cmp(&self, &demo_core::HsmKeyId) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::eq(&self, &demo_core::HsmKeyId) -> bool
+impl core::cmp::PartialOrd for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::partial_cmp(&self, &demo_core::HsmKeyId) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::HsmKeyId
+pub fn demo_core::HsmKeyId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::HsmKeyId
+impl core::marker::StructuralPartialEq for demo_core::HsmKeyId
+impl core::marker::Freeze for demo_core::HsmKeyId
+impl core::marker::Send for demo_core::HsmKeyId
+impl core::marker::Sync for demo_core::HsmKeyId
+impl core::marker::Unpin for demo_core::HsmKeyId
+impl core::marker::UnsafeUnpin for demo_core::HsmKeyId
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::HsmKeyId
+impl core::panic::unwind_safe::UnwindSafe for demo_core::HsmKeyId
+pub struct demo_core::Intent
+pub demo_core::Intent::command_hash: demo_core::Digest
+pub demo_core::Intent::command_id: demo_core::CommandId
+pub demo_core::Intent::step_mm: demo_core::Millimeters
+impl core::clone::Clone for demo_core::Intent
+pub fn demo_core::Intent::clone(&self) -> demo_core::Intent
+impl core::cmp::Eq for demo_core::Intent
+impl core::cmp::PartialEq for demo_core::Intent
+pub fn demo_core::Intent::eq(&self, &demo_core::Intent) -> bool
+impl core::fmt::Debug for demo_core::Intent
+pub fn demo_core::Intent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_core::Intent
+impl core::marker::StructuralPartialEq for demo_core::Intent
+impl core::marker::Freeze for demo_core::Intent
+impl core::marker::Send for demo_core::Intent
+impl core::marker::Sync for demo_core::Intent
+impl core::marker::Unpin for demo_core::Intent
+impl core::marker::UnsafeUnpin for demo_core::Intent
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Intent
+impl core::panic::unwind_safe::UnwindSafe for demo_core::Intent
+pub struct demo_core::Millimeters(_)
+impl demo_core::Millimeters
+pub const fn demo_core::Millimeters::as_u32(self) -> u32
+pub const fn demo_core::Millimeters::try_add(self, Self) -> core::result::Result<Self, demo_core::Error>
+pub const fn demo_core::Millimeters::try_new(u32) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::Millimeters
+pub fn demo_core::Millimeters::clone(&self) -> demo_core::Millimeters
+impl core::cmp::Eq for demo_core::Millimeters
+impl core::cmp::Ord for demo_core::Millimeters
+pub fn demo_core::Millimeters::cmp(&self, &demo_core::Millimeters) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::Millimeters
+pub fn demo_core::Millimeters::eq(&self, &demo_core::Millimeters) -> bool
+impl core::cmp::PartialOrd for demo_core::Millimeters
+pub fn demo_core::Millimeters::partial_cmp(&self, &demo_core::Millimeters) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for demo_core::Millimeters
+pub fn demo_core::Millimeters::default() -> demo_core::Millimeters
+impl core::fmt::Debug for demo_core::Millimeters
+pub fn demo_core::Millimeters::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::Millimeters
+pub fn demo_core::Millimeters::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::Millimeters
+impl core::marker::StructuralPartialEq for demo_core::Millimeters
+impl core::marker::Freeze for demo_core::Millimeters
+impl core::marker::Send for demo_core::Millimeters
+impl core::marker::Sync for demo_core::Millimeters
+impl core::marker::Unpin for demo_core::Millimeters
+impl core::marker::UnsafeUnpin for demo_core::Millimeters
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Millimeters
+impl core::panic::unwind_safe::UnwindSafe for demo_core::Millimeters
+pub struct demo_core::MonotonicNanos(_)
+impl demo_core::MonotonicNanos
+pub const fn demo_core::MonotonicNanos::as_u64(self) -> u64
+pub const fn demo_core::MonotonicNanos::new(u64) -> Self
+pub const fn demo_core::MonotonicNanos::saturating_elapsed_since(self, Self) -> u64
+pub const fn demo_core::MonotonicNanos::try_add_ns(self, u64) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::clone(&self) -> demo_core::MonotonicNanos
+impl core::cmp::Eq for demo_core::MonotonicNanos
+impl core::cmp::Ord for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::cmp(&self, &demo_core::MonotonicNanos) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::eq(&self, &demo_core::MonotonicNanos) -> bool
+impl core::cmp::PartialOrd for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::partial_cmp(&self, &demo_core::MonotonicNanos) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::default() -> demo_core::MonotonicNanos
+impl core::fmt::Debug for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::MonotonicNanos
+pub fn demo_core::MonotonicNanos::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::MonotonicNanos
+impl core::marker::StructuralPartialEq for demo_core::MonotonicNanos
+impl core::marker::Freeze for demo_core::MonotonicNanos
+impl core::marker::Send for demo_core::MonotonicNanos
+impl core::marker::Sync for demo_core::MonotonicNanos
+impl core::marker::Unpin for demo_core::MonotonicNanos
+impl core::marker::UnsafeUnpin for demo_core::MonotonicNanos
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::MonotonicNanos
+impl core::panic::unwind_safe::UnwindSafe for demo_core::MonotonicNanos
+pub struct demo_core::SlotId
+impl core::clone::Clone for demo_core::SlotId
+pub fn demo_core::SlotId::clone(&self) -> demo_core::SlotId
+impl core::cmp::Eq for demo_core::SlotId
+impl core::cmp::Ord for demo_core::SlotId
+pub fn demo_core::SlotId::cmp(&self, &demo_core::SlotId) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::SlotId
+pub fn demo_core::SlotId::eq(&self, &demo_core::SlotId) -> bool
+impl core::cmp::PartialOrd for demo_core::SlotId
+pub fn demo_core::SlotId::partial_cmp(&self, &demo_core::SlotId) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::SlotId
+pub fn demo_core::SlotId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::SlotId
+pub fn demo_core::SlotId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::SlotId
+impl core::marker::StructuralPartialEq for demo_core::SlotId
+impl core::marker::Freeze for demo_core::SlotId
+impl core::marker::Send for demo_core::SlotId
+impl core::marker::Sync for demo_core::SlotId
+impl core::marker::Unpin for demo_core::SlotId
+impl core::marker::UnsafeUnpin for demo_core::SlotId
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::SlotId
+impl core::panic::unwind_safe::UnwindSafe for demo_core::SlotId
+pub struct demo_core::WatchdogLease
+impl demo_core::WatchdogLease
+pub fn demo_core::WatchdogLease::active(&self, demo_core::MonotonicNanos) -> bool
+pub fn demo_core::WatchdogLease::claim(&self, demo_core::MonotonicNanos, &mut core::option::Option<demo_core::ActuationPermit>) -> core::result::Result<demo_core::DispatchPermit<'_>, demo_core::Error>
+pub fn demo_core::WatchdogLease::confirmed(demo_core::MonotonicNanos, u64) -> core::result::Result<Self, demo_core::Error>
+impl core::fmt::Debug for demo_core::WatchdogLease
+pub fn demo_core::WatchdogLease::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_core::WatchdogLease
+impl core::marker::Send for demo_core::WatchdogLease
+impl core::marker::Sync for demo_core::WatchdogLease
+impl core::marker::Unpin for demo_core::WatchdogLease
+impl core::marker::UnsafeUnpin for demo_core::WatchdogLease
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::WatchdogLease
+impl core::panic::unwind_safe::UnwindSafe for demo_core::WatchdogLease
+pub const demo_core::RULE_MAX_STEP_MM: u64
+pub const demo_core::SINGLE_STEP_MM_MAX: u32
+pub const demo_core::TRAVEL_MM_MAX: u32
+pub const fn demo_core::check_displacement(demo_core::Millimeters) -> core::result::Result<(), demo_core::Error>
+pub const fn demo_core::evaluate_admission(demo_core::Intent) -> core::result::Result<demo_core::ActuationPermit, demo_core::Error>
+pub const fn demo_core::transition(demo_core::LifecycleState, demo_core::LifecycleEvent, demo_core::MonotonicNanos) -> core::result::Result<(demo_core::LifecycleState, core::option::Option<demo_core::Effect>), demo_core::Error>

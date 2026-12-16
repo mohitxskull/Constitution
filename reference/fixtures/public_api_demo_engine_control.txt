@@ -1,0 +1,141 @@
+pub mod demo_engine_control
+pub enum demo_engine_control::ErrorKind
+pub demo_engine_control::ErrorKind::AuthorityDenied
+pub demo_engine_control::ErrorKind::Domain
+pub demo_engine_control::ErrorKind::IntentMismatch
+pub demo_engine_control::ErrorKind::InterlockHalted
+pub demo_engine_control::ErrorKind::OutboxFull
+pub demo_engine_control::ErrorKind::UnknownCommand
+impl core::clone::Clone for demo_engine_control::ErrorKind
+pub fn demo_engine_control::ErrorKind::clone(&self) -> demo_engine_control::ErrorKind
+impl core::cmp::Eq for demo_engine_control::ErrorKind
+impl core::cmp::PartialEq for demo_engine_control::ErrorKind
+pub fn demo_engine_control::ErrorKind::eq(&self, &demo_engine_control::ErrorKind) -> bool
+impl core::fmt::Debug for demo_engine_control::ErrorKind
+pub fn demo_engine_control::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_engine_control::ErrorKind
+impl core::marker::StructuralPartialEq for demo_engine_control::ErrorKind
+impl core::marker::Freeze for demo_engine_control::ErrorKind
+impl core::marker::Send for demo_engine_control::ErrorKind
+impl core::marker::Sync for demo_engine_control::ErrorKind
+impl core::marker::Unpin for demo_engine_control::ErrorKind
+impl core::marker::UnsafeUnpin for demo_engine_control::ErrorKind
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::ErrorKind
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::ErrorKind
+pub enum demo_engine_control::OperatingMode
+pub demo_engine_control::OperatingMode::Degraded
+pub demo_engine_control::OperatingMode::EmergencyHalt
+pub demo_engine_control::OperatingMode::Nominal
+pub demo_engine_control::OperatingMode::SafeHold
+impl demo_engine_control::OperatingMode
+pub const fn demo_engine_control::OperatingMode::permits_actuation(self) -> bool
+pub const fn demo_engine_control::OperatingMode::permits_watchdog_renewal(self) -> bool
+impl core::clone::Clone for demo_engine_control::OperatingMode
+pub fn demo_engine_control::OperatingMode::clone(&self) -> demo_engine_control::OperatingMode
+impl core::cmp::Eq for demo_engine_control::OperatingMode
+impl core::cmp::PartialEq for demo_engine_control::OperatingMode
+pub fn demo_engine_control::OperatingMode::eq(&self, &demo_engine_control::OperatingMode) -> bool
+impl core::fmt::Debug for demo_engine_control::OperatingMode
+pub fn demo_engine_control::OperatingMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_engine_control::OperatingMode
+impl core::marker::StructuralPartialEq for demo_engine_control::OperatingMode
+impl core::marker::Freeze for demo_engine_control::OperatingMode
+impl core::marker::Send for demo_engine_control::OperatingMode
+impl core::marker::Sync for demo_engine_control::OperatingMode
+impl core::marker::Unpin for demo_engine_control::OperatingMode
+impl core::marker::UnsafeUnpin for demo_engine_control::OperatingMode
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::OperatingMode
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::OperatingMode
+pub struct demo_engine_control::Engine
+impl demo_engine_control::Engine
+pub fn demo_engine_control::Engine::arm_nominal(&mut self, demo_core::time::MonotonicNanos) -> core::result::Result<(), demo_engine_control::Error>
+pub fn demo_engine_control::Engine::claim_dispatch(&mut self, demo_core::time::MonotonicNanos, demo_core::id::CommandId) -> core::result::Result<demo_core::lease::DispatchPermit<'_>, demo_engine_control::Error>
+pub fn demo_engine_control::Engine::halt(&mut self)
+pub const fn demo_engine_control::Engine::mode(&self) -> demo_engine_control::OperatingMode
+pub fn demo_engine_control::Engine::new(demo_engine_control::EngineConfig) -> Self
+pub fn demo_engine_control::Engine::step(&mut self, demo_core::time::MonotonicNanos, demo_ports::event::InboundEvent, &mut demo_ports::outbox::Outbox) -> core::result::Result<(), demo_engine_control::Error>
+pub const fn demo_engine_control::Engine::watchdog_lease_ns_max(&self) -> u64
+impl core::fmt::Debug for demo_engine_control::Engine
+pub fn demo_engine_control::Engine::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_engine_control::Engine
+impl core::marker::Send for demo_engine_control::Engine
+impl core::marker::Sync for demo_engine_control::Engine
+impl core::marker::Unpin for demo_engine_control::Engine
+impl core::marker::UnsafeUnpin for demo_engine_control::Engine
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::Engine
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::Engine
+pub struct demo_engine_control::EngineConfig
+impl demo_engine_control::EngineConfig
+pub const fn demo_engine_control::EngineConfig::active_slots_max(self) -> u32
+pub const fn demo_engine_control::EngineConfig::try_new(u32, u64) -> core::result::Result<Self, demo_engine_control::Error>
+pub const fn demo_engine_control::EngineConfig::watchdog_lease_ns_max(self) -> u64
+impl core::clone::Clone for demo_engine_control::EngineConfig
+pub fn demo_engine_control::EngineConfig::clone(&self) -> demo_engine_control::EngineConfig
+impl core::cmp::Eq for demo_engine_control::EngineConfig
+impl core::cmp::PartialEq for demo_engine_control::EngineConfig
+pub fn demo_engine_control::EngineConfig::eq(&self, &demo_engine_control::EngineConfig) -> bool
+impl core::fmt::Debug for demo_engine_control::EngineConfig
+pub fn demo_engine_control::EngineConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_engine_control::EngineConfig
+impl core::marker::StructuralPartialEq for demo_engine_control::EngineConfig
+impl core::marker::Freeze for demo_engine_control::EngineConfig
+impl core::marker::Send for demo_engine_control::EngineConfig
+impl core::marker::Sync for demo_engine_control::EngineConfig
+impl core::marker::Unpin for demo_engine_control::EngineConfig
+impl core::marker::UnsafeUnpin for demo_engine_control::EngineConfig
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::EngineConfig
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::EngineConfig
+pub struct demo_engine_control::EngineState
+pub demo_engine_control::EngineState::arena: demo_core::arena::FixedArena<demo_engine_control::TrackedCommand>
+pub demo_engine_control::EngineState::by_id: alloc::collections::btree::map::BTreeMap<demo_core::id::CommandId, demo_core::arena::SlotId>
+impl demo_engine_control::EngineState
+pub fn demo_engine_control::EngineState::with_capacity(u32) -> Self
+impl core::fmt::Debug for demo_engine_control::EngineState
+pub fn demo_engine_control::EngineState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_engine_control::EngineState
+impl core::marker::Send for demo_engine_control::EngineState
+impl core::marker::Sync for demo_engine_control::EngineState
+impl core::marker::Unpin for demo_engine_control::EngineState
+impl core::marker::UnsafeUnpin for demo_engine_control::EngineState
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::EngineState
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::EngineState
+pub struct demo_engine_control::Error
+impl demo_engine_control::Error
+pub const fn demo_engine_control::Error::kind(&self) -> demo_engine_control::ErrorKind
+pub const fn demo_engine_control::Error::new(demo_engine_control::ErrorKind, u64) -> Self
+impl core::clone::Clone for demo_engine_control::Error
+pub fn demo_engine_control::Error::clone(&self) -> demo_engine_control::Error
+impl core::cmp::Eq for demo_engine_control::Error
+impl core::cmp::PartialEq for demo_engine_control::Error
+pub fn demo_engine_control::Error::eq(&self, &demo_engine_control::Error) -> bool
+impl core::convert::From<demo_core::error::Error> for demo_engine_control::Error
+pub fn demo_engine_control::Error::from(demo_core::error::Error) -> Self
+impl core::convert::From<demo_ports::error::Error> for demo_engine_control::Error
+pub fn demo_engine_control::Error::from(demo_ports::error::Error) -> Self
+impl core::error::Error for demo_engine_control::Error
+impl core::fmt::Debug for demo_engine_control::Error
+pub fn demo_engine_control::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for demo_engine_control::Error
+pub fn demo_engine_control::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for demo_engine_control::Error
+impl core::marker::Freeze for demo_engine_control::Error
+impl core::marker::Send for demo_engine_control::Error
+impl core::marker::Sync for demo_engine_control::Error
+impl core::marker::Unpin for demo_engine_control::Error
+impl core::marker::UnsafeUnpin for demo_engine_control::Error
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::Error
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::Error
+pub struct demo_engine_control::TrackedCommand
+pub demo_engine_control::TrackedCommand::intent: demo_core::policy::Intent
+pub demo_engine_control::TrackedCommand::lifecycle: demo_core::command::LifecycleState
+impl core::fmt::Debug for demo_engine_control::TrackedCommand
+pub fn demo_engine_control::TrackedCommand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_engine_control::TrackedCommand
+impl core::marker::Send for demo_engine_control::TrackedCommand
+impl core::marker::Sync for demo_engine_control::TrackedCommand
+impl core::marker::Unpin for demo_engine_control::TrackedCommand
+impl core::marker::UnsafeUnpin for demo_engine_control::TrackedCommand
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::TrackedCommand
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::TrackedCommand
+pub fn demo_engine_control::is_ambiguous(&demo_engine_control::EngineState, demo_core::id::CommandId) -> bool
+pub fn demo_engine_control::queue_ambiguous_queries(&demo_engine_control::EngineState, &mut demo_ports::outbox::Outbox) -> core::result::Result<u32, demo_engine_control::Error>

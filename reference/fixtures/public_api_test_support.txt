@@ -1,0 +1,2 @@
+pub mod test_support
+pub fn test_support::run_seeded_simulation(u64, u32) -> core::result::Result<alloc::vec::Vec<demo_ports::outbox::OutboundCommand>, demo_engine_control::error::Error>

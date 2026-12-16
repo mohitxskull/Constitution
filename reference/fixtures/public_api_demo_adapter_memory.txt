@@ -1,0 +1,116 @@
+pub mod demo_adapter_memory
+pub enum demo_adapter_memory::ErrorKind
+pub demo_adapter_memory::ErrorKind::CapacityExceeded
+pub demo_adapter_memory::ErrorKind::InvalidPayload
+pub demo_adapter_memory::ErrorKind::MalformedFrame
+impl core::clone::Clone for demo_adapter_memory::ErrorKind
+pub fn demo_adapter_memory::ErrorKind::clone(&self) -> demo_adapter_memory::ErrorKind
+impl core::cmp::Eq for demo_adapter_memory::ErrorKind
+impl core::cmp::PartialEq for demo_adapter_memory::ErrorKind
+pub fn demo_adapter_memory::ErrorKind::eq(&self, &demo_adapter_memory::ErrorKind) -> bool
+impl core::fmt::Debug for demo_adapter_memory::ErrorKind
+pub fn demo_adapter_memory::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_adapter_memory::ErrorKind
+impl core::marker::StructuralPartialEq for demo_adapter_memory::ErrorKind
+impl core::marker::Freeze for demo_adapter_memory::ErrorKind
+impl core::marker::Send for demo_adapter_memory::ErrorKind
+impl core::marker::Sync for demo_adapter_memory::ErrorKind
+impl core::marker::Unpin for demo_adapter_memory::ErrorKind
+impl core::marker::UnsafeUnpin for demo_adapter_memory::ErrorKind
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::ErrorKind
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::ErrorKind
+pub struct demo_adapter_memory::AdapterConfig
+impl demo_adapter_memory::AdapterConfig
+pub const fn demo_adapter_memory::AdapterConfig::records_max(self) -> usize
+pub const fn demo_adapter_memory::AdapterConfig::try_new(usize) -> core::result::Result<Self, demo_adapter_memory::Error>
+impl core::clone::Clone for demo_adapter_memory::AdapterConfig
+pub fn demo_adapter_memory::AdapterConfig::clone(&self) -> demo_adapter_memory::AdapterConfig
+impl core::cmp::Eq for demo_adapter_memory::AdapterConfig
+impl core::cmp::PartialEq for demo_adapter_memory::AdapterConfig
+pub fn demo_adapter_memory::AdapterConfig::eq(&self, &demo_adapter_memory::AdapterConfig) -> bool
+impl core::fmt::Debug for demo_adapter_memory::AdapterConfig
+pub fn demo_adapter_memory::AdapterConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_adapter_memory::AdapterConfig
+impl core::marker::StructuralPartialEq for demo_adapter_memory::AdapterConfig
+impl core::marker::Freeze for demo_adapter_memory::AdapterConfig
+impl core::marker::Send for demo_adapter_memory::AdapterConfig
+impl core::marker::Sync for demo_adapter_memory::AdapterConfig
+impl core::marker::Unpin for demo_adapter_memory::AdapterConfig
+impl core::marker::UnsafeUnpin for demo_adapter_memory::AdapterConfig
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::AdapterConfig
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::AdapterConfig
+pub struct demo_adapter_memory::Error
+impl demo_adapter_memory::Error
+pub const fn demo_adapter_memory::Error::classify_status_code(u16) -> demo_ports::error::PortErrorKind
+pub const fn demo_adapter_memory::Error::kind(&self) -> demo_adapter_memory::ErrorKind
+pub const fn demo_adapter_memory::Error::new(demo_adapter_memory::ErrorKind, u32) -> Self
+impl core::clone::Clone for demo_adapter_memory::Error
+pub fn demo_adapter_memory::Error::clone(&self) -> demo_adapter_memory::Error
+impl core::cmp::Eq for demo_adapter_memory::Error
+impl core::cmp::PartialEq for demo_adapter_memory::Error
+pub fn demo_adapter_memory::Error::eq(&self, &demo_adapter_memory::Error) -> bool
+impl core::error::Error for demo_adapter_memory::Error
+impl core::fmt::Debug for demo_adapter_memory::Error
+pub fn demo_adapter_memory::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for demo_adapter_memory::Error
+pub fn demo_adapter_memory::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for demo_adapter_memory::Error
+impl core::marker::Freeze for demo_adapter_memory::Error
+impl core::marker::Send for demo_adapter_memory::Error
+impl core::marker::Sync for demo_adapter_memory::Error
+impl core::marker::Unpin for demo_adapter_memory::Error
+impl core::marker::UnsafeUnpin for demo_adapter_memory::Error
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::Error
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::Error
+pub struct demo_adapter_memory::MemoryDriver
+impl demo_adapter_memory::MemoryDriver
+pub fn demo_adapter_memory::MemoryDriver::new(demo_adapter_memory::AdapterConfig, u64) -> Self
+pub fn demo_adapter_memory::MemoryDriver::transmitted(&self) -> &[(demo_core::id::CommandId, demo_core::unit::Millimeters)]
+impl core::fmt::Debug for demo_adapter_memory::MemoryDriver
+pub fn demo_adapter_memory::MemoryDriver::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl demo_ports::bus::ActuationBus for demo_adapter_memory::MemoryDriver
+pub fn demo_adapter_memory::MemoryDriver::transmit(&mut self, demo_core::lease::DispatchPermit<'_>, demo_core::time::MonotonicNanos) -> core::result::Result<(), demo_ports::error::Error>
+impl demo_ports::entropy::Entropy for demo_adapter_memory::MemoryDriver
+pub fn demo_adapter_memory::MemoryDriver::fill_bytes(&mut self, &mut [u8])
+impl demo_ports::store::IntentStore for demo_adapter_memory::MemoryDriver
+pub fn demo_adapter_memory::MemoryDriver::persist_intent(&mut self, demo_core::policy::Intent) -> core::result::Result<(), demo_ports::error::Error>
+impl core::marker::Freeze for demo_adapter_memory::MemoryDriver
+impl core::marker::Send for demo_adapter_memory::MemoryDriver
+impl core::marker::Sync for demo_adapter_memory::MemoryDriver
+impl core::marker::Unpin for demo_adapter_memory::MemoryDriver
+impl core::marker::UnsafeUnpin for demo_adapter_memory::MemoryDriver
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::MemoryDriver
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::MemoryDriver
+pub struct demo_adapter_memory::SecretKey
+impl demo_adapter_memory::SecretKey
+pub const fn demo_adapter_memory::SecretKey::expose_bytes(&self) -> &[u8; 32]
+pub const fn demo_adapter_memory::SecretKey::new([u8; 32]) -> Self
+impl core::fmt::Debug for demo_adapter_memory::SecretKey
+pub fn demo_adapter_memory::SecretKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::drop::Drop for demo_adapter_memory::SecretKey
+pub fn demo_adapter_memory::SecretKey::drop(&mut self)
+impl core::marker::Freeze for demo_adapter_memory::SecretKey
+impl core::marker::Send for demo_adapter_memory::SecretKey
+impl core::marker::Sync for demo_adapter_memory::SecretKey
+impl core::marker::Unpin for demo_adapter_memory::SecretKey
+impl core::marker::UnsafeUnpin for demo_adapter_memory::SecretKey
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::SecretKey
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::SecretKey
+pub struct demo_adapter_memory::SessionClock(_)
+impl demo_adapter_memory::SessionClock
+pub fn demo_adapter_memory::SessionClock::sample(&self) -> demo_core::time::MonotonicNanos
+pub fn demo_adapter_memory::SessionClock::start() -> Self
+impl core::fmt::Debug for demo_adapter_memory::SessionClock
+pub fn demo_adapter_memory::SessionClock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_adapter_memory::SessionClock
+impl core::marker::Send for demo_adapter_memory::SessionClock
+impl core::marker::Sync for demo_adapter_memory::SessionClock
+impl core::marker::Unpin for demo_adapter_memory::SessionClock
+impl core::marker::UnsafeUnpin for demo_adapter_memory::SessionClock
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_memory::SessionClock
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_memory::SessionClock
+pub const demo_adapter_memory::COMMAND_FRAME_BYTES: usize
+pub const demo_adapter_memory::FRAME_BYTES_MAX: usize
+pub const demo_adapter_memory::PROTOCOL_VERSION: u16
+pub fn demo_adapter_memory::decode_command_frame(&[u8]) -> core::result::Result<demo_core::id::CommandId, demo_adapter_memory::Error>
+pub fn demo_adapter_memory::encode_command_frame(demo_core::id::CommandId) -> [u8; 14]

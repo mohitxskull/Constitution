@@ -1,0 +1,38 @@
+pub mod demo_adapter_sqlite
+pub enum demo_adapter_sqlite::Recovery
+pub demo_adapter_sqlite::Recovery::Absent
+pub demo_adapter_sqlite::Recovery::Applied
+pub demo_adapter_sqlite::Recovery::Pending
+impl core::clone::Clone for demo_adapter_sqlite::Recovery
+pub fn demo_adapter_sqlite::Recovery::clone(&self) -> demo_adapter_sqlite::Recovery
+impl core::cmp::Eq for demo_adapter_sqlite::Recovery
+impl core::cmp::PartialEq for demo_adapter_sqlite::Recovery
+pub fn demo_adapter_sqlite::Recovery::eq(&self, &demo_adapter_sqlite::Recovery) -> bool
+impl core::fmt::Debug for demo_adapter_sqlite::Recovery
+pub fn demo_adapter_sqlite::Recovery::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_adapter_sqlite::Recovery
+impl core::marker::StructuralPartialEq for demo_adapter_sqlite::Recovery
+impl core::marker::Freeze for demo_adapter_sqlite::Recovery
+impl core::marker::Send for demo_adapter_sqlite::Recovery
+impl core::marker::Sync for demo_adapter_sqlite::Recovery
+impl core::marker::Unpin for demo_adapter_sqlite::Recovery
+impl core::marker::UnsafeUnpin for demo_adapter_sqlite::Recovery
+impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_sqlite::Recovery
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_sqlite::Recovery
+pub struct demo_adapter_sqlite::Journal(_)
+impl demo_adapter_sqlite::Journal
+pub fn demo_adapter_sqlite::Journal::apply(&mut self, demo_core::lease::DispatchPermit<'_>, impl core::ops::function::FnOnce() -> demo_core::time::MonotonicNanos) -> core::result::Result<bool, demo_ports::error::Error>
+pub fn demo_adapter_sqlite::Journal::open(&std::path::Path) -> core::result::Result<Self, demo_ports::error::Error>
+pub fn demo_adapter_sqlite::Journal::recover(&self, demo_core::policy::Intent) -> core::result::Result<demo_adapter_sqlite::Recovery, demo_ports::error::Error>
+impl core::fmt::Debug for demo_adapter_sqlite::Journal
+pub fn demo_adapter_sqlite::Journal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl demo_ports::store::IntentStore for demo_adapter_sqlite::Journal
+pub fn demo_adapter_sqlite::Journal::persist_intent(&mut self, demo_core::policy::Intent) -> core::result::Result<(), demo_ports::error::Error>
+impl !core::marker::Freeze for demo_adapter_sqlite::Journal
+impl core::marker::Send for demo_adapter_sqlite::Journal
+impl !core::marker::Sync for demo_adapter_sqlite::Journal
+impl core::marker::Unpin for demo_adapter_sqlite::Journal
+impl core::marker::UnsafeUnpin for demo_adapter_sqlite::Journal
+impl !core::panic::unwind_safe::RefUnwindSafe for demo_adapter_sqlite::Journal
+impl core::panic::unwind_safe::UnwindSafe for demo_adapter_sqlite::Journal
+pub fn demo_adapter_sqlite::canonical_intent(demo_core::id::CommandId, demo_core::unit::Millimeters) -> demo_core::policy::Intent

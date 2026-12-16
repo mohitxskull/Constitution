@@ -24,12 +24,13 @@ fn main() -> ExitCode {
         Some("proofs") => run_proofs(&root),
         Some("mutants") => run_mutants(&root),
         Some("fuzz") => run_fuzz(&root),
+        Some("public-api") => run_public_api(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|public-api|ci>`",
         )),
     };
     match result {
@@ -182,6 +183,51 @@ fn run_fuzz(root: &Path) -> Result<(), Error> {
     )
 }
 
+fn api_error(package: &str, detail: &str) -> Error {
+    Error::new(
+        ErrorKind::CommandFailed,
+        "EXT-02",
+        format!("public API check for `{package}` failed: {detail}"),
+        "install cargo-public-api and keep the offline toolchain available",
+    )
+}
+
+fn run_public_api(root: &Path) -> Result<(), Error> {
+    let packages = [
+        ("demo-core", "public_api_demo_core.txt"),
+        ("demo-ports", "public_api_demo_ports.txt"),
+        ("demo-engine-control", "public_api_demo_engine_control.txt"),
+        ("demo-adapter-memory", "public_api_demo_adapter_memory.txt"),
+        ("demo-adapter-sqlite", "public_api_demo_adapter_sqlite.txt"),
+        ("test-support", "public_api_test_support.txt"),
+    ];
+    for (package, snapshot) in packages {
+        let output = Command::new("cargo")
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .args(["public-api", "--simplified", "-p", package])
+            .output()
+            .map_err(|err| api_error(package, &err.to_string()))?;
+        if !output.status.success() {
+            return Err(api_error(package, &String::from_utf8_lossy(&output.stderr)));
+        }
+        let expected = std::fs::read(root.join("fixtures").join(snapshot))
+            .map_err(|err| api_error(package, &err.to_string()))?;
+        if output.stdout != expected {
+            let actual = root.join("target/public-api").join(snapshot);
+            std::fs::create_dir_all(actual.parent().map_or(root, Path::new))
+                .map_err(|err| api_error(package, &err.to_string()))?;
+            std::fs::write(&actual, &output.stdout)
+                .map_err(|err| api_error(package, &err.to_string()))?;
+            return Err(api_error(
+                package,
+                &format!("diff `{}` against `fixtures/{snapshot}`", actual.display()),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
@@ -212,6 +258,7 @@ fn run_ci(root: &Path) -> Result<(), Error> {
             "demo-engine-control",
         ],
     )?;
+    run_public_api(root)?;
     run_fuzz(root)?;
     run_command(
         root,

@@ -1,0 +1,131 @@
+pub mod demo_ports
+pub enum demo_ports::InboundEvent
+pub demo_ports::InboundEvent::BusConfirmed
+pub demo_ports::InboundEvent::BusConfirmed::command_id: demo_core::id::CommandId
+pub demo_ports::InboundEvent::BusTimedOut
+pub demo_ports::InboundEvent::BusTimedOut::command_id: demo_core::id::CommandId
+pub demo_ports::InboundEvent::IntentPersisted(demo_core::policy::Intent)
+pub demo_ports::InboundEvent::SubmitActuation(demo_core::policy::Intent)
+pub demo_ports::InboundEvent::Tick
+impl core::clone::Clone for demo_ports::InboundEvent
+pub fn demo_ports::InboundEvent::clone(&self) -> demo_ports::InboundEvent
+impl core::cmp::Eq for demo_ports::InboundEvent
+impl core::cmp::PartialEq for demo_ports::InboundEvent
+pub fn demo_ports::InboundEvent::eq(&self, &demo_ports::InboundEvent) -> bool
+impl core::fmt::Debug for demo_ports::InboundEvent
+pub fn demo_ports::InboundEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_ports::InboundEvent
+impl core::marker::StructuralPartialEq for demo_ports::InboundEvent
+impl core::marker::Freeze for demo_ports::InboundEvent
+impl core::marker::Send for demo_ports::InboundEvent
+impl core::marker::Sync for demo_ports::InboundEvent
+impl core::marker::Unpin for demo_ports::InboundEvent
+impl core::marker::UnsafeUnpin for demo_ports::InboundEvent
+impl core::panic::unwind_safe::RefUnwindSafe for demo_ports::InboundEvent
+impl core::panic::unwind_safe::UnwindSafe for demo_ports::InboundEvent
+pub enum demo_ports::OutboundCommand
+pub demo_ports::OutboundCommand::DispatchReady
+pub demo_ports::OutboundCommand::DispatchReady::command_id: demo_core::id::CommandId
+pub demo_ports::OutboundCommand::PersistIntent(demo_core::policy::Intent)
+pub demo_ports::OutboundCommand::ReconcileExternal
+pub demo_ports::OutboundCommand::ReconcileExternal::command_id: demo_core::id::CommandId
+pub demo_ports::OutboundCommand::RenewWatchdog
+pub demo_ports::OutboundCommand::RenewWatchdog::now_mono_ns: demo_core::time::MonotonicNanos
+impl core::clone::Clone for demo_ports::OutboundCommand
+pub fn demo_ports::OutboundCommand::clone(&self) -> demo_ports::OutboundCommand
+impl core::cmp::Eq for demo_ports::OutboundCommand
+impl core::cmp::PartialEq for demo_ports::OutboundCommand
+pub fn demo_ports::OutboundCommand::eq(&self, &demo_ports::OutboundCommand) -> bool
+impl core::fmt::Debug for demo_ports::OutboundCommand
+pub fn demo_ports::OutboundCommand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_ports::OutboundCommand
+impl core::marker::StructuralPartialEq for demo_ports::OutboundCommand
+impl core::marker::Freeze for demo_ports::OutboundCommand
+impl core::marker::Send for demo_ports::OutboundCommand
+impl core::marker::Sync for demo_ports::OutboundCommand
+impl core::marker::Unpin for demo_ports::OutboundCommand
+impl core::marker::UnsafeUnpin for demo_ports::OutboundCommand
+impl core::panic::unwind_safe::RefUnwindSafe for demo_ports::OutboundCommand
+impl core::panic::unwind_safe::UnwindSafe for demo_ports::OutboundCommand
+pub enum demo_ports::PortErrorKind
+pub demo_ports::PortErrorKind::Ambiguous
+pub demo_ports::PortErrorKind::Auth
+pub demo_ports::PortErrorKind::Permanent
+pub demo_ports::PortErrorKind::RateLimit
+pub demo_ports::PortErrorKind::Transient
+impl core::clone::Clone for demo_ports::PortErrorKind
+pub fn demo_ports::PortErrorKind::clone(&self) -> demo_ports::PortErrorKind
+impl core::cmp::Eq for demo_ports::PortErrorKind
+impl core::cmp::PartialEq for demo_ports::PortErrorKind
+pub fn demo_ports::PortErrorKind::eq(&self, &demo_ports::PortErrorKind) -> bool
+impl core::fmt::Debug for demo_ports::PortErrorKind
+pub fn demo_ports::PortErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_ports::PortErrorKind
+impl core::marker::StructuralPartialEq for demo_ports::PortErrorKind
+impl core::marker::Freeze for demo_ports::PortErrorKind
+impl core::marker::Send for demo_ports::PortErrorKind
+impl core::marker::Sync for demo_ports::PortErrorKind
+impl core::marker::Unpin for demo_ports::PortErrorKind
+impl core::marker::UnsafeUnpin for demo_ports::PortErrorKind
+impl core::panic::unwind_safe::RefUnwindSafe for demo_ports::PortErrorKind
+impl core::panic::unwind_safe::UnwindSafe for demo_ports::PortErrorKind
+pub struct demo_ports::Error
+impl demo_ports::Error
+pub const fn demo_ports::Error::code(&self) -> u32
+pub const fn demo_ports::Error::kind(&self) -> demo_ports::PortErrorKind
+pub const fn demo_ports::Error::new(demo_ports::PortErrorKind, u32) -> Self
+impl core::clone::Clone for demo_ports::Error
+pub fn demo_ports::Error::clone(&self) -> demo_ports::Error
+impl core::cmp::Eq for demo_ports::Error
+impl core::cmp::PartialEq for demo_ports::Error
+pub fn demo_ports::Error::eq(&self, &demo_ports::Error) -> bool
+impl core::error::Error for demo_ports::Error
+impl core::fmt::Debug for demo_ports::Error
+pub fn demo_ports::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for demo_ports::Error
+pub fn demo_ports::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for demo_ports::Error
+impl core::marker::Freeze for demo_ports::Error
+impl core::marker::Send for demo_ports::Error
+impl core::marker::Sync for demo_ports::Error
+impl core::marker::Unpin for demo_ports::Error
+impl core::marker::UnsafeUnpin for demo_ports::Error
+impl core::panic::unwind_safe::RefUnwindSafe for demo_ports::Error
+impl core::panic::unwind_safe::UnwindSafe for demo_ports::Error
+pub struct demo_ports::Outbox
+impl demo_ports::Outbox
+pub fn demo_ports::Outbox::append_batch<E: core::convert::From<demo_ports::Error>>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = core::result::Result<demo_ports::OutboundCommand, E>>) -> core::result::Result<(), E>
+pub fn demo_ports::Outbox::as_slice(&self) -> &[demo_ports::OutboundCommand]
+pub fn demo_ports::Outbox::clear(&mut self)
+pub fn demo_ports::Outbox::push(&mut self, demo_ports::OutboundCommand) -> core::result::Result<(), demo_ports::Error>
+pub fn demo_ports::Outbox::reserve_one(&mut self) -> core::result::Result<demo_ports::Vacancy<'_>, demo_ports::Error>
+pub fn demo_ports::Outbox::with_capacity_exact(usize) -> Self
+impl core::fmt::Debug for demo_ports::Outbox
+pub fn demo_ports::Outbox::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for demo_ports::Outbox
+impl core::marker::Send for demo_ports::Outbox
+impl core::marker::Sync for demo_ports::Outbox
+impl core::marker::Unpin for demo_ports::Outbox
+impl core::marker::UnsafeUnpin for demo_ports::Outbox
+impl core::panic::unwind_safe::RefUnwindSafe for demo_ports::Outbox
+impl core::panic::unwind_safe::UnwindSafe for demo_ports::Outbox
+pub struct demo_ports::Vacancy<'a>(_)
+impl demo_ports::Vacancy<'_>
+pub fn demo_ports::Vacancy<'_>::commit(self, demo_ports::OutboundCommand)
+impl<'a> core::fmt::Debug for demo_ports::Vacancy<'a>
+pub fn demo_ports::Vacancy<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for demo_ports::Vacancy<'a>
+impl<'a> core::marker::Send for demo_ports::Vacancy<'a>
+impl<'a> core::marker::Sync for demo_ports::Vacancy<'a>
+impl<'a> core::marker::Unpin for demo_ports::Vacancy<'a>
+impl<'a> core::marker::UnsafeUnpin for demo_ports::Vacancy<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for demo_ports::Vacancy<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for demo_ports::Vacancy<'a>
+pub trait demo_ports::ActuationBus
+pub fn demo_ports::ActuationBus::transmit(&mut self, demo_core::lease::DispatchPermit<'_>, demo_core::time::MonotonicNanos) -> core::result::Result<(), demo_ports::Error>
+pub trait demo_ports::Entropy
+pub fn demo_ports::Entropy::fill_bytes(&mut self, &mut [u8])
+pub trait demo_ports::IntentStore
+pub fn demo_ports::IntentStore::persist_intent(&mut self, demo_core::policy::Intent) -> core::result::Result<(), demo_ports::Error>
+pub trait demo_ports::SignatureVerifier
+pub fn demo_ports::SignatureVerifier::verify_tag(&self, demo_core::id::Digest, &[u8; 32]) -> bool
