@@ -14,7 +14,7 @@ use crate::schema::{
     INTENT_MIGRATIONS, MIGRATION_LEDGER,
 };
 
-use super::audit::ENTRY_DOMAIN;
+use super::audit::{CHECKPOINT_INTERVAL, ENTRY_DOMAIN};
 use super::codec::{decode_action, encode_action};
 use super::{AuditKey, AuditWitness, FlightAction, FlightConfig, FlightLog};
 
@@ -66,6 +66,25 @@ fn actions() -> Vec<FlightAction> {
 
 const SEAL: &[u8] = &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+fn tick(now: u64) -> FlightAction {
+    FlightAction::Step {
+        now: MonotonicNanos::new(now),
+        event: InboundEvent::Tick,
+    }
+}
+
+fn append_ticks(log: &mut FlightLog, key: &AuditKey, count: u64) {
+    for index in 0..count {
+        log.append(tick(index), key).expect("append");
+    }
+}
+
+fn checkpoint_count(log: &FlightLog) -> i64 {
+    log.connection
+        .query_row("SELECT count(*) FROM checkpoint", [], |row| row.get(0))
+        .expect("checkpoint count")
+}
+
 fn sealed(path: &Path) -> AuditKey {
     let key = key();
     let mut log = FlightLog::create(path, config()).expect("create");
@@ -93,6 +112,18 @@ fn anchored(dir: &Path) -> (PathBuf, PathBuf, AuditKey) {
     for action in actions() {
         log.append(action, &key).expect("append");
     }
+    log.seal(SEAL, &key).expect("seal");
+    log.close().expect("close");
+    (path, witness_path, key)
+}
+
+fn anchored_interval(dir: &Path) -> (PathBuf, PathBuf, AuditKey) {
+    let path = dir.join("flight.db");
+    let witness_path = dir.join("witness.bin");
+    let key = key();
+    let witness = AuditWitness::create(&witness_path).expect("witness");
+    let mut log = FlightLog::create_with_witness(&path, config(), witness).expect("create");
+    append_ticks(&mut log, &key, CHECKPOINT_INTERVAL);
     log.seal(SEAL, &key).expect("seal");
     log.close().expect("close");
     (path, witness_path, key)
@@ -231,6 +262,109 @@ fn seal_reports_unanchored_checkpoint() {
     assert_eq!(error.code(), 109);
     drop(log);
     FlightLog::open(&path, &key).expect("checkpoint committed");
+}
+
+/// [WIRE-05] A periodic checkpoint is emitted exactly at the interval.
+#[test]
+fn periodic_checkpoint_appears_after_interval_appends() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let key = key();
+    let mut log = FlightLog::create(&path, config()).expect("create");
+    log.append(tick(0), &key).expect("append");
+    assert_eq!(checkpoint_count(&log), 0);
+    for index in 1..CHECKPOINT_INTERVAL {
+        log.append(tick(index), &key).expect("append");
+    }
+    assert_eq!(checkpoint_count(&log), 1);
+    for index in CHECKPOINT_INTERVAL..CHECKPOINT_INTERVAL.checked_add(2).expect("range") {
+        log.append(tick(index), &key).expect("append");
+    }
+    assert_eq!(checkpoint_count(&log), 1);
+}
+
+/// [WIRE-05] Tampering between two checkpoints is rejected.
+#[test]
+fn tampering_between_checkpoints_is_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (source, _, key) = anchored_interval(dir.path());
+    let target = dir.path().join("tampered.db");
+    tamper(
+        &source,
+        &target,
+        &format!(
+            "DROP TRIGGER immutable_audit; \
+             UPDATE audit SET payload=zeroblob(9) WHERE sequence=32; \
+             {IMMUTABLE_AUDIT}"
+        ),
+    );
+    assert!(FlightLog::open(&target, &key).is_err());
+}
+
+/// [WIRE-05] A witness rolled back to an older checkpoint is a specific failure.
+#[test]
+fn witness_rollback_to_older_checkpoint_is_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored_interval(dir.path());
+    tamper_witness(&witness_path, |bytes| bytes.truncate(72));
+    let witness = AuditWitness::open(&witness_path).expect("witness");
+    let error = FlightLog::open_with_witness(&path, &key, &witness).expect_err("rollback");
+    assert_eq!(error.kind(), PortErrorKind::Ambiguous);
+    assert_eq!(error.code(), 110);
+}
+
+/// [WIRE-05] An unanchored checkpoint is rejected, then reconciled by appending.
+#[test]
+fn unanchored_checkpoint_is_rejected_then_reconciled() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let witness_path = dir.path().join("witness.bin");
+    let key = key();
+    let witness = AuditWitness::create(&witness_path).expect("witness");
+    let mut log = FlightLog::create_with_witness(&path, config(), witness).expect("create");
+    append_ticks(&mut log, &key, CHECKPOINT_INTERVAL);
+    log.seal(SEAL, &key).expect("seal");
+    tamper_witness(&witness_path, |bytes| bytes.truncate(72));
+    let mut witness = AuditWitness::open(&witness_path).expect("witness");
+    let error = FlightLog::open_with_witness(&path, &key, &witness).expect_err("unanchored");
+    assert_eq!(error.code(), 110);
+    assert_eq!(
+        log.reconcile_witness(&mut witness, &key)
+            .expect("reconcile"),
+        1
+    );
+    FlightLog::open_with_witness(&path, &key, &witness).expect("anchored");
+    witness.anchor(66, &[0; 32], &[0; 32]).expect("ahead");
+    assert!(log.reconcile_witness(&mut witness, &key).is_err());
+}
+
+/// [WIRE-05] A witness ahead of the database is rejected.
+#[test]
+fn witness_ahead_is_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored_interval(dir.path());
+    let mut witness = AuditWitness::open(&witness_path).expect("witness");
+    witness.anchor(66, &[0; 32], &[0; 32]).expect("ahead");
+    assert!(FlightLog::open_with_witness(&path, &key, &witness).is_err());
+}
+
+/// [WIRE-05] The seal checkpoint is terminal for both audit and checkpoint rows.
+#[test]
+fn seal_checkpoint_is_terminal() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let key = key();
+    let mut log = FlightLog::create(&path, config()).expect("create");
+    log.append(tick(0), &key).expect("append");
+    log.seal(SEAL, &key).expect("seal");
+    assert!(log.append(tick(1), &key).is_err());
+    for sql in [
+        "INSERT INTO audit(sequence,prev_hash,entry_hash,payload,mac) \
+         VALUES(99,zeroblob(32),zeroblob(32),zeroblob(1),zeroblob(32))",
+        "INSERT INTO checkpoint(sequence,entry_hash,mac) VALUES(99,zeroblob(32),zeroblob(32))",
+    ] {
+        assert!(log.connection.execute(sql, []).is_err(), "{sql}");
+    }
 }
 
 /// [INV-FLIGHT-02] A session replays only after exactly one terminal seal.
@@ -663,7 +797,7 @@ fn legacy_snapshot_upgrades_and_unaudited_history_is_rejected() {
     let version: i64 = connection
         .pragma_query_one(None, "user_version")
         .expect("version");
-    assert_eq!(version, 2, "v2 migration applied");
+    assert_eq!(version, 3, "latest migration applied");
     let objects: i64 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('audit','checkpoint','immutable_audit')",
@@ -672,7 +806,7 @@ fn legacy_snapshot_upgrades_and_unaudited_history_is_rejected() {
         )
         .expect("objects");
     assert_eq!(objects, 3);
-    assert_eq!(FLIGHT_MIGRATIONS.len(), 2);
+    assert_eq!(FLIGHT_MIGRATIONS.len(), 3);
     // The intent database keeps its own v1 identity.
     let intent = dir.path().join("intent.db");
     let mut db = Connection::open(&intent).expect("db");

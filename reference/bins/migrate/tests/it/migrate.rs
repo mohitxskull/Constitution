@@ -71,7 +71,7 @@ fn legacy_snapshot_upgrades_and_preserves_rows() -> TestResult {
         text(&key)?,
     ])?;
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(version(&path)?, 2);
+    assert_eq!(version(&path)?, 3);
     assert_eq!(object_count(&path, "audit")?, 1);
     assert_eq!(object_count(&path, "checkpoint")?, 1);
     let connection = rusqlite::Connection::open(&path)?;
@@ -100,7 +100,7 @@ fn re_upgrade_is_idempotent() -> TestResult {
         ])?;
         assert!(output.status.success(), "{output:?}");
     }
-    assert_eq!(version(&path)?, 2);
+    assert_eq!(version(&path)?, 3);
     Ok(())
 }
 
@@ -130,7 +130,7 @@ fn future_version_is_rejected() -> TestResult {
     let dir = tempfile::tempdir()?;
     let path = snapshot(dir.path(), "flight.db")?;
     let key = key_file(dir.path())?;
-    rusqlite::Connection::open(&path)?.pragma_update(None, "user_version", 3)?;
+    rusqlite::Connection::open(&path)?.pragma_update(None, "user_version", 4)?;
     let output = invoke(&[
         "flight",
         "upgrade",
@@ -182,7 +182,7 @@ fn json_envelope_carries_the_result_field() -> TestResult {
     let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains("\"ok\":true"), "{stdout}");
     assert!(stdout.contains("\"result\":"), "{stdout}");
-    assert!(stdout.contains("\"target_version\":2"), "{stdout}");
+    assert!(stdout.contains("\"target_version\":3"), "{stdout}");
     Ok(())
 }
 

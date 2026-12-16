@@ -33,6 +33,8 @@ const CHECKPOINT_DOMAIN: &[u8] = b"constitution/flight/checkpoint/v1\0";
 const HASH_BYTES: usize = 32;
 /// Link value preceding the first audit entry.
 const GENESIS: [u8; HASH_BYTES] = [0; HASH_BYTES];
+/// Audit appends between periodic keyed checkpoints.
+pub(super) const CHECKPOINT_INTERVAL: u64 = 64;
 
 /// Read the newest audit entry.
 const AUDIT_TAIL: &str = include_str!("../../sql/flight_audit_tail.sql");
@@ -42,10 +44,13 @@ const AUDIT_INSERT: &str = include_str!("../../sql/flight_audit_insert.sql");
 const AUDIT_SELECT: &str = include_str!("../../sql/flight_audit_select.sql");
 /// Append one sealed checkpoint.
 const CHECKPOINT_INSERT: &str = include_str!("../../sql/flight_checkpoint_insert.sql");
-/// Read the newest sealed checkpoint.
-const CHECKPOINT_LATEST: &str = include_str!("../../sql/flight_checkpoint_latest.sql");
+/// Read all checkpoints in sequence order.
+const CHECKPOINT_SELECT: &str = include_str!("../../sql/flight_checkpoint_select.sql");
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// One checkpoint row before MAC authentication.
+type RawCheckpoint = (i64, [u8; HASH_BYTES], [u8; HASH_BYTES]);
 
 /// 256-bit HMAC key for the flight audit chain.
 ///
@@ -138,18 +143,26 @@ impl Checkpoint {
 }
 
 /// Append the audit entry for one action and bind it to the action sequence.
+///
+/// Returns the periodic checkpoint when this append lands on
+/// [`CHECKPOINT_INTERVAL`].
 pub(super) fn append_action(
     connection: &Connection,
     action_sequence: i64,
     payload: &[u8],
     key: &AuditKey,
-) -> Result<(), Error> {
+) -> Result<Option<Checkpoint>, Error> {
     let (sequence, previous) = next(connection)?;
     if sequence != action_sequence {
         return Err(INVALID);
     }
-    append(connection, sequence, &previous, payload, key)?;
-    Ok(())
+    let entry_hash = append(connection, sequence, &previous, payload, key)?;
+    let sequence_u64 = u64::try_from(sequence).map_err(|_| INVALID)?;
+    if sequence_u64.is_multiple_of(CHECKPOINT_INTERVAL) {
+        append_checkpoint(connection, sequence, &entry_hash, key).map(Some)
+    } else {
+        Ok(None)
+    }
 }
 
 /// Append the audit entry for the sealed state, then its checkpoint.
@@ -222,12 +235,15 @@ fn append_checkpoint(
 }
 
 /// Verify the audit chain against the recorded actions and sealed state.
+///
+/// Returns every authenticated checkpoint in sequence order; the last one is
+/// terminal and must bind the final audit entry.
 pub(super) fn verify(
     connection: &Connection,
     actions: &[FlightAction],
     sealed_state: &[u8],
     key: &AuditKey,
-) -> Result<Checkpoint, Error> {
+) -> Result<Vec<Checkpoint>, Error> {
     let rows = read(connection)?;
     if rows.len() != actions.len().checked_add(1).ok_or(INVALID)? {
         return Err(INVALID);
@@ -251,7 +267,7 @@ pub(super) fn verify(
         }
         previous = verify_entry(sequence, &previous, row, key)?;
     }
-    verify_checkpoint(connection, rows.last().ok_or(INVALID)?, &previous, key)
+    verify_checkpoints(connection, &rows, key)
 }
 
 fn read(connection: &Connection) -> Result<Vec<AuditRow>, Error> {
@@ -299,34 +315,81 @@ fn verify_entry(
     Ok(stored_hash)
 }
 
-fn verify_checkpoint(
+fn verify_checkpoints(
     connection: &Connection,
-    last: &AuditRow,
-    entry_hash: &[u8; HASH_BYTES],
+    rows: &[AuditRow],
+    key: &AuditKey,
+) -> Result<Vec<Checkpoint>, Error> {
+    let mut verified = Vec::new();
+    for (sequence, entry_hash, mac) in read_checkpoints(connection)? {
+        let checkpoint = authenticate(sequence, entry_hash, mac, key)?;
+        let row_hash = fixed(&audit_row(rows, sequence)?.entry_hash)?;
+        if !digest_eq(&checkpoint.entry_hash, &row_hash) {
+            return Err(INVALID);
+        }
+        verified.push(checkpoint);
+    }
+    let terminal = verified.last().ok_or(INVALID)?;
+    if terminal.sequence != rows.last().ok_or(INVALID)?.sequence {
+        return Err(INVALID);
+    }
+    Ok(verified)
+}
+
+/// Authenticate every checkpoint MAC without consulting the audit chain.
+pub(super) fn checkpoints(
+    connection: &Connection,
+    key: &AuditKey,
+) -> Result<Vec<Checkpoint>, Error> {
+    let mut verified = Vec::new();
+    for (sequence, entry_hash, mac) in read_checkpoints(connection)? {
+        verified.push(authenticate(sequence, entry_hash, mac, key)?);
+    }
+    Ok(verified)
+}
+
+fn read_checkpoints(connection: &Connection) -> Result<Vec<RawCheckpoint>, Error> {
+    let mut statement = connection
+        .prepare(CHECKPOINT_SELECT)
+        .map_err(|err| storage(&err))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, Vec<u8>>(2)?,
+            ))
+        })
+        .map_err(|err| storage(&err))?;
+    let mut checkpoints = Vec::new();
+    for row in rows {
+        let (sequence, entry_hash, mac) = row.map_err(|err| storage(&err))?;
+        checkpoints.push((sequence, fixed(&entry_hash)?, fixed(&mac)?));
+    }
+    Ok(checkpoints)
+}
+
+fn authenticate(
+    sequence: i64,
+    entry_hash: [u8; HASH_BYTES],
+    mac: [u8; HASH_BYTES],
     key: &AuditKey,
 ) -> Result<Checkpoint, Error> {
-    let checkpoint: Option<(i64, Vec<u8>, Vec<u8>)> = connection
-        .query_row(CHECKPOINT_LATEST, [], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .optional()
-        .map_err(|err| storage(&err))?;
-    let (sequence, stored_hash, mac) = checkpoint.ok_or(INVALID)?;
-    if sequence != last.sequence {
-        return Err(INVALID);
-    }
-    let stored_hash = fixed(&stored_hash)?;
-    if !digest_eq(&stored_hash, entry_hash) {
-        return Err(INVALID);
-    }
-    let mac = fixed(&mac)?;
     let sequence_bytes = u64::try_from(sequence).map_err(|_| INVALID)?.to_be_bytes();
-    key.verify(&[CHECKPOINT_DOMAIN, &sequence_bytes, &stored_hash], &mac)?;
+    key.verify(&[CHECKPOINT_DOMAIN, &sequence_bytes, &entry_hash], &mac)?;
     Ok(Checkpoint {
         sequence,
-        entry_hash: stored_hash,
+        entry_hash,
         mac,
     })
+}
+
+fn audit_row(rows: &[AuditRow], sequence: i64) -> Result<&AuditRow, Error> {
+    let index = usize::try_from(sequence)
+        .map_err(|_| INVALID)?
+        .checked_sub(1)
+        .ok_or(INVALID)?;
+    rows.get(index).ok_or(INVALID)
 }
 
 fn hash_entry(sequence: u64, previous: &[u8; HASH_BYTES], payload: &[u8]) -> [u8; HASH_BYTES] {

@@ -34,7 +34,8 @@ pub use codec::{Recovery, canonical_intent};
 pub use driver::Journal;
 #[doc(inline)]
 pub use flight::{
-    AuditKey, AuditWitness, FlightAction, FlightConfig, FlightLog, FlightSession, WitnessRecord,
+    AuditKey, AuditWitness, CheckpointWitness, FlightAction, FlightConfig, FlightLog,
+    FlightSession, WitnessRecord,
 };
 #[doc(inline)]
 pub use schema::{DatabaseKind, MigrationStatus, Migrator};

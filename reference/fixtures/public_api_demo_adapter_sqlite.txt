@@ -81,6 +81,9 @@ pub fn demo_adapter_sqlite::AuditWitness::latest(&self) -> core::result::Result<
 pub fn demo_adapter_sqlite::AuditWitness::open(&std::path::Path) -> core::result::Result<Self, demo_ports::error::Error>
 impl core::fmt::Debug for demo_adapter_sqlite::AuditWitness
 pub fn demo_adapter_sqlite::AuditWitness::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl demo_adapter_sqlite::CheckpointWitness for demo_adapter_sqlite::AuditWitness
+pub fn demo_adapter_sqlite::AuditWitness::anchor(&mut self, i64, &[u8; 32], &[u8; 32]) -> core::result::Result<(), demo_ports::error::Error>
+pub fn demo_adapter_sqlite::AuditWitness::latest(&self) -> core::result::Result<core::option::Option<demo_adapter_sqlite::WitnessRecord>, demo_ports::error::Error>
 impl core::marker::Freeze for demo_adapter_sqlite::AuditWitness
 impl core::marker::Send for demo_adapter_sqlite::AuditWitness
 impl core::marker::Sync for demo_adapter_sqlite::AuditWitness
@@ -115,9 +118,10 @@ impl demo_adapter_sqlite::FlightLog
 pub fn demo_adapter_sqlite::FlightLog::append(&mut self, demo_adapter_sqlite::FlightAction, &demo_adapter_sqlite::AuditKey) -> core::result::Result<(), demo_ports::error::Error>
 pub fn demo_adapter_sqlite::FlightLog::close(self) -> core::result::Result<(), demo_ports::error::Error>
 pub fn demo_adapter_sqlite::FlightLog::create(&std::path::Path, demo_adapter_sqlite::FlightConfig) -> core::result::Result<Self, demo_ports::error::Error>
-pub fn demo_adapter_sqlite::FlightLog::create_with_witness(&std::path::Path, demo_adapter_sqlite::FlightConfig, demo_adapter_sqlite::AuditWitness) -> core::result::Result<Self, demo_ports::error::Error>
+pub fn demo_adapter_sqlite::FlightLog::create_with_witness<W>(&std::path::Path, demo_adapter_sqlite::FlightConfig, W) -> core::result::Result<Self, demo_ports::error::Error> where W: demo_adapter_sqlite::CheckpointWitness + 'static
 pub fn demo_adapter_sqlite::FlightLog::open(&std::path::Path, &demo_adapter_sqlite::AuditKey) -> core::result::Result<demo_adapter_sqlite::FlightSession, demo_ports::error::Error>
-pub fn demo_adapter_sqlite::FlightLog::open_with_witness(&std::path::Path, &demo_adapter_sqlite::AuditKey, &demo_adapter_sqlite::AuditWitness) -> core::result::Result<demo_adapter_sqlite::FlightSession, demo_ports::error::Error>
+pub fn demo_adapter_sqlite::FlightLog::open_with_witness<W: demo_adapter_sqlite::CheckpointWitness>(&std::path::Path, &demo_adapter_sqlite::AuditKey, &W) -> core::result::Result<demo_adapter_sqlite::FlightSession, demo_ports::error::Error>
+pub fn demo_adapter_sqlite::FlightLog::reconcile_witness<W: demo_adapter_sqlite::CheckpointWitness>(&mut self, &mut W, &demo_adapter_sqlite::AuditKey) -> core::result::Result<u32, demo_ports::error::Error>
 pub fn demo_adapter_sqlite::FlightLog::seal(&mut self, &[u8], &demo_adapter_sqlite::AuditKey) -> core::result::Result<(), demo_ports::error::Error>
 impl core::fmt::Debug for demo_adapter_sqlite::FlightLog
 pub fn demo_adapter_sqlite::FlightLog::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -127,7 +131,7 @@ impl !core::marker::Sync for demo_adapter_sqlite::FlightLog
 impl core::marker::Unpin for demo_adapter_sqlite::FlightLog
 impl core::marker::UnsafeUnpin for demo_adapter_sqlite::FlightLog
 impl !core::panic::unwind_safe::RefUnwindSafe for demo_adapter_sqlite::FlightLog
-impl core::panic::unwind_safe::UnwindSafe for demo_adapter_sqlite::FlightLog
+impl !core::panic::unwind_safe::UnwindSafe for demo_adapter_sqlite::FlightLog
 pub struct demo_adapter_sqlite::FlightSession
 impl demo_adapter_sqlite::FlightSession
 pub fn demo_adapter_sqlite::FlightSession::actions(&self) -> &[demo_adapter_sqlite::FlightAction]
@@ -226,4 +230,10 @@ impl core::marker::Unpin for demo_adapter_sqlite::WitnessRecord
 impl core::marker::UnsafeUnpin for demo_adapter_sqlite::WitnessRecord
 impl core::panic::unwind_safe::RefUnwindSafe for demo_adapter_sqlite::WitnessRecord
 impl core::panic::unwind_safe::UnwindSafe for demo_adapter_sqlite::WitnessRecord
+pub trait demo_adapter_sqlite::CheckpointWitness: core::fmt::Debug + core::marker::Send
+pub fn demo_adapter_sqlite::CheckpointWitness::anchor(&mut self, i64, &[u8; 32], &[u8; 32]) -> core::result::Result<(), demo_ports::error::Error>
+pub fn demo_adapter_sqlite::CheckpointWitness::latest(&self) -> core::result::Result<core::option::Option<demo_adapter_sqlite::WitnessRecord>, demo_ports::error::Error>
+impl demo_adapter_sqlite::CheckpointWitness for demo_adapter_sqlite::AuditWitness
+pub fn demo_adapter_sqlite::AuditWitness::anchor(&mut self, i64, &[u8; 32], &[u8; 32]) -> core::result::Result<(), demo_ports::error::Error>
+pub fn demo_adapter_sqlite::AuditWitness::latest(&self) -> core::result::Result<core::option::Option<demo_adapter_sqlite::WitnessRecord>, demo_ports::error::Error>
 pub fn demo_adapter_sqlite::canonical_intent(demo_core::id::CommandId, demo_core::unit::Millimeters) -> demo_core::policy::Intent

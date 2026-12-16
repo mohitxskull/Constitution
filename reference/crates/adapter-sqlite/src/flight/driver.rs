@@ -6,12 +6,12 @@ use demo_core::MonotonicNanos;
 use demo_ports::Error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
-use crate::error::{ALREADY_SEALED, INVALID, UNANCHORED, UNSEALED, storage};
+use crate::error::{ALREADY_SEALED, INVALID, UNANCHORED, UNSEALED, WITNESS_BEHIND, storage};
 use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS};
 
 use super::audit::{self, AuditKey};
 use super::codec::{FlightAction, decode_action, encode_action};
-use super::witness::AuditWitness;
+use super::witness::CheckpointWitness;
 
 /// Record the fixed bounds of a new flight session.
 const SESSION_INSERT: &str = include_str!("../../sql/flight_session_insert.sql");
@@ -106,15 +106,15 @@ impl FlightSession {
 #[derive(Debug)]
 pub struct FlightLog {
     pub(super) connection: Connection,
-    witness: Option<AuditWitness>,
+    witness: Option<Box<dyn CheckpointWitness>>,
 }
 
 impl FlightLog {
     /// Create a new journal without an external witness.
     ///
-    /// Existing databases are never reused or truncated. The sealed checkpoint is
-    /// verified only against its local HMAC; see [`FlightLog::create_with_witness`]
-    /// for external anchoring.
+    /// Existing databases are never reused or truncated. Checkpoints are verified
+    /// only against their local HMAC; see [`FlightLog::create_with_witness`] for
+    /// external anchoring.
     ///
     /// # Errors
     ///
@@ -123,23 +123,26 @@ impl FlightLog {
         Self::create_inner(path, config, None)
     }
 
-    /// Create a new journal that anchors its checkpoint in `witness` on seal.
+    /// Create a new journal that anchors periodic and terminal checkpoints.
     ///
     /// # Errors
     ///
     /// Rejects an existing, incompatible or inaccessible database.
-    pub fn create_with_witness(
+    pub fn create_with_witness<W>(
         path: &Path,
         config: FlightConfig,
-        witness: AuditWitness,
-    ) -> Result<Self, Error> {
-        Self::create_inner(path, config, Some(witness))
+        witness: W,
+    ) -> Result<Self, Error>
+    where
+        W: CheckpointWitness + 'static,
+    {
+        Self::create_inner(path, config, Some(Box::new(witness)))
     }
 
     fn create_inner(
         path: &Path,
         config: FlightConfig,
-        witness: Option<AuditWitness>,
+        witness: Option<Box<dyn CheckpointWitness>>,
     ) -> Result<Self, Error> {
         let mut connection = Connection::open_with_flags(
             path,
@@ -191,27 +194,38 @@ impl FlightLog {
 
     /// Append one action durably. Appends after the seal are rejected by schema.
     ///
+    /// When the log has a witness, a periodic checkpoint is anchored after the
+    /// transaction commits. An anchoring failure returns [`UNANCHORED`]: the
+    /// checkpoint is committed and must be reconciled before retrying.
+    ///
     /// # Errors
     ///
     /// Returns a classified [`Error`] if the journal is sealed or storage fails.
     pub fn append(&mut self, action: FlightAction, key: &AuditKey) -> Result<(), Error> {
         let payload = encode_action(action);
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| storage(&err))?;
-        tx.execute(ACTION_INSERT, [payload.as_slice()])
-            .map_err(|err| terminal(&err))?;
-        let sequence = tx.last_insert_rowid();
-        audit::append_action(&tx, sequence, &payload, key)?;
-        tx.commit().map_err(|err| storage(&err))
+        let checkpoint = {
+            let tx = self
+                .connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|err| storage(&err))?;
+            tx.execute(ACTION_INSERT, [payload.as_slice()])
+                .map_err(|err| terminal(&err))?;
+            let sequence = tx.last_insert_rowid();
+            let checkpoint = audit::append_action(&tx, sequence, &payload, key)?;
+            tx.commit().map_err(|err| storage(&err))?;
+            checkpoint
+        };
+        match checkpoint {
+            Some(checkpoint) => anchor(&mut self.witness, &checkpoint),
+            None => Ok(()),
+        }
     }
 
     /// Seal the session with its canonical final state. Only one seal is possible.
     ///
-    /// When the log was created with a witness, the committed checkpoint is anchored
-    /// afterwards. An anchoring failure returns [`UNANCHORED`]: the checkpoint is
-    /// already committed and must be reconciled with the witness before retrying.
+    /// The terminal checkpoint is appended before the seal row and anchored after
+    /// the transaction commits. An anchoring failure returns [`UNANCHORED`]: the
+    /// checkpoint is already committed and must be reconciled with the witness.
     ///
     /// # Errors
     ///
@@ -227,24 +241,26 @@ impl FlightLog {
                 .connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|err| storage(&err))?;
+            let sealed: Option<Vec<u8>> = tx
+                .query_row(SEAL_SELECT, [], |row| row.get(0))
+                .optional()
+                .map_err(|err| storage(&err))?;
+            if sealed.is_some() {
+                return Err(ALREADY_SEALED);
+            }
+            let checkpoint = audit::append_seal(&tx, state, key)?;
             tx.execute(SEAL_INSERT, [state])
                 .map_err(|err| terminal(&err))?;
-            let checkpoint = audit::append_seal(&tx, state, key)?;
             tx.commit().map_err(|err| storage(&err))?;
             checkpoint
         };
-        if let Some(witness) = self.witness.as_mut() {
-            witness
-                .anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)
-                .map_err(|_| UNANCHORED)?;
-        }
-        Ok(())
+        anchor(&mut self.witness, &checkpoint)
     }
 
     /// Verify and read one sealed journal, applying forward migrations first.
     ///
-    /// No external witness is consulted: the checkpoint is verified only against its
-    /// local HMAC. See [`FlightLog::open_with_witness`] for external anchoring.
+    /// No external witness is consulted: checkpoints are verified only against
+    /// their local HMACs. See [`FlightLog::open_with_witness`] for anchoring.
     ///
     /// # Errors
     ///
@@ -254,19 +270,19 @@ impl FlightLog {
         Self::open_inner(path, key, None)
     }
 
-    /// Verify and read one sealed journal and require the external witness to match.
+    /// Verify and read one sealed journal and require the external witness match.
     ///
-    /// The witness's latest record must equal the database checkpoint exactly
-    /// (sequence, entry hash and MAC). Missing, rolled-back, ahead or mismatched
-    /// witnesses are rejected.
+    /// Every checkpoint MAC and the audit chain are verified first; the witness's
+    /// latest record must then equal the newest checkpoint exactly (sequence,
+    /// entry hash and MAC). A rolled-back witness returns [`WITNESS_BEHIND`].
     ///
     /// # Errors
     ///
     /// Rejects everything [`FlightLog::open`] rejects, plus any witness divergence.
-    pub fn open_with_witness(
+    pub fn open_with_witness<W: CheckpointWitness>(
         path: &Path,
         key: &AuditKey,
-        witness: &AuditWitness,
+        witness: &W,
     ) -> Result<FlightSession, Error> {
         Self::open_inner(path, key, Some(witness))
     }
@@ -274,7 +290,7 @@ impl FlightLog {
     fn open_inner(
         path: &Path,
         key: &AuditKey,
-        witness: Option<&AuditWitness>,
+        witness: Option<&dyn CheckpointWitness>,
     ) -> Result<FlightSession, Error> {
         let mut connection = Connection::open_with_flags(
             path,
@@ -297,18 +313,82 @@ impl FlightLog {
             .optional()
             .map_err(|err| storage(&err))?;
         let sealed_state = sealed_state.ok_or(UNSEALED)?;
-        let checkpoint = audit::verify(&connection, &actions, &sealed_state, key)?;
+        let checkpoints = audit::verify(&connection, &actions, &sealed_state, key)?;
         if let Some(witness) = witness {
-            let record = witness.latest()?.ok_or(INVALID)?;
-            if !checkpoint.matches(&record)? {
-                return Err(INVALID);
-            }
+            compare_witness(checkpoints.last().ok_or(INVALID)?, witness)?;
         }
         Ok(FlightSession {
             config,
             actions,
             sealed_state,
         })
+    }
+
+    /// Re-anchor authenticated checkpoints that are missing from `witness`.
+    ///
+    /// Existing witness records are never rewritten. Returns the number of
+    /// records appended. A witness that is ahead of the database or diverges
+    /// from every checkpoint is rejected; `key` authenticates checkpoint MACs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the witness diverges or an append fails.
+    pub fn reconcile_witness<W: CheckpointWitness>(
+        &mut self,
+        witness: &mut W,
+        key: &AuditKey,
+    ) -> Result<u32, Error> {
+        let checkpoints = audit::checkpoints(&self.connection, key)?;
+        let start = match witness.latest()? {
+            None => 0,
+            Some(record) => {
+                let mut matched = None;
+                for (index, checkpoint) in checkpoints.iter().enumerate() {
+                    if checkpoint.matches(&record)? {
+                        matched = Some(index.checked_add(1).ok_or(INVALID)?);
+                        break;
+                    }
+                }
+                matched.ok_or(INVALID)?
+            }
+        };
+        let mut anchored = 0_u32;
+        for checkpoint in checkpoints.iter().skip(start) {
+            witness.anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)?;
+            anchored = anchored.checked_add(1).ok_or(INVALID)?;
+        }
+        Ok(anchored)
+    }
+}
+
+fn anchor(
+    witness: &mut Option<Box<dyn CheckpointWitness>>,
+    checkpoint: &audit::Checkpoint,
+) -> Result<(), Error> {
+    if let Some(witness) = witness.as_mut() {
+        witness
+            .anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)
+            .map_err(|_| UNANCHORED)?;
+    }
+    Ok(())
+}
+
+fn compare_witness(
+    checkpoint: &audit::Checkpoint,
+    witness: &dyn CheckpointWitness,
+) -> Result<(), Error> {
+    let record = witness.latest()?;
+    let Some(record) = record else {
+        return Err(WITNESS_BEHIND);
+    };
+    if checkpoint.matches(&record)? {
+        return Ok(());
+    }
+    let sequence = u64::try_from(checkpoint.sequence).map_err(|_| INVALID)?;
+    if record.sequence() < sequence {
+        Err(WITNESS_BEHIND)
+    } else {
+        Err(INVALID)
     }
 }
 

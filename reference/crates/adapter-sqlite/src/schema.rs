@@ -18,10 +18,16 @@ pub(super) const INTENT_SCHEMA: &str = include_str!("../migrations/intent_0001_i
 pub(super) const FLIGHT_SCHEMA: &str = include_str!("../migrations/flight_0001_initial.sql");
 /// Flight audit chain, loaded from its native SQL artifact.
 pub(super) const FLIGHT_AUDIT: &str = include_str!("../migrations/flight_0002_audit.sql");
+/// Periodic checkpoint triggers, loaded from its native SQL artifact.
+pub(super) const FLIGHT_CHECKPOINT: &str = include_str!("../migrations/flight_0003_checkpoint.sql");
 /// Ordered migrations for the intent journal.
 pub(super) const INTENT_MIGRATIONS: &[(i64, &str)] = &[(1, INTENT_SCHEMA)];
 /// Ordered migrations for the flight journal.
-pub(super) const FLIGHT_MIGRATIONS: &[(i64, &str)] = &[(1, FLIGHT_SCHEMA), (2, FLIGHT_AUDIT)];
+pub(super) const FLIGHT_MIGRATIONS: &[(i64, &str)] = &[
+    (1, FLIGHT_SCHEMA),
+    (2, FLIGHT_AUDIT),
+    (3, FLIGHT_CHECKPOINT),
+];
 /// `SQLite` application id for the intent journal.
 pub(super) const INTENT_APPLICATION_ID: i64 = 1_129_270_867;
 /// `SQLite` application id for the flight journal.
@@ -480,7 +486,7 @@ mod tests {
     #[test]
     fn intent_and_flight_versions_are_independent() {
         assert_eq!(latest(INTENT_MIGRATIONS), 1);
-        assert_eq!(latest(FLIGHT_MIGRATIONS), 2);
+        assert_eq!(latest(FLIGHT_MIGRATIONS), 3);
         let dir = tempfile::tempdir().expect("dir");
         let intent = dir.path().join("intent.db");
         let mut db = Connection::open(&intent).expect("db");
@@ -494,7 +500,7 @@ mod tests {
         initialize(&mut db, FLIGHT_MIGRATIONS, FLIGHT_APPLICATION_ID, false).expect("flight");
         assert_eq!(
             super::identity(&db).expect("identity"),
-            (FLIGHT_APPLICATION_ID, 2)
+            (FLIGHT_APPLICATION_ID, 3)
         );
         let mut db = Connection::open(&intent).expect("db");
         initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true)
@@ -510,7 +516,7 @@ mod tests {
         drop(db);
         let migrator = Migrator::new(DatabaseKind::Flight);
         let status = migrator.inspect(&path).expect("inspect");
-        assert_eq!((status.current(), status.target()), (2, 2));
+        assert_eq!((status.current(), status.target()), (3, 3));
         assert!(!status.pending());
         migrator.upgrade(&path).expect("idempotent upgrade");
         migrator.verify(&path).expect("verify");

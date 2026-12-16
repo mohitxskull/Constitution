@@ -26,4 +26,4 @@ mod tests;
 pub use audit::AuditKey;
 pub use codec::FlightAction;
 pub use driver::{FlightConfig, FlightLog, FlightSession};
-pub use witness::{AuditWitness, WitnessRecord};
+pub use witness::{AuditWitness, CheckpointWitness, WitnessRecord};

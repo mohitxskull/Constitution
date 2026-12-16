@@ -3,6 +3,7 @@
 //! Records are fixed-size binary frames, never text. The witness lives outside the
 //! database so a local rewrite of the audit chain cannot also rewrite its anchor.
 
+use core::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,26 @@ const RECORD_BYTES: usize = 72;
 const SEQUENCE_BYTES: usize = 8;
 /// Width of one hash or MAC.
 const HASH_BYTES: usize = 32;
+
+/// Append-only anchor for keyed audit checkpoints.
+///
+/// Implementations must append durably and never rewrite an existing record.
+pub trait CheckpointWitness: fmt::Debug + Send {
+    /// Append one checkpoint record and make it durable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the record cannot be persisted.
+    fn anchor(&mut self, sequence: i64, entry_hash: &[u8; 32], mac: &[u8; 32])
+    -> Result<(), Error>;
+
+    /// Read the last complete record, rejecting a truncated or malformed tail.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the witness is unreadable or malformed.
+    fn latest(&self) -> Result<Option<WitnessRecord>, Error>;
+}
 
 /// One checkpoint record persisted in the external witness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +158,21 @@ impl AuditWitness {
             .read_to_end(&mut bytes)
             .map_err(|_| INVALID)?;
         parse(&bytes)
+    }
+}
+
+impl CheckpointWitness for AuditWitness {
+    fn anchor(
+        &mut self,
+        sequence: i64,
+        entry_hash: &[u8; 32],
+        mac: &[u8; 32],
+    ) -> Result<(), Error> {
+        Self::anchor(self, sequence, entry_hash, mac)
+    }
+
+    fn latest(&self) -> Result<Option<WitnessRecord>, Error> {
+        Self::latest(self)
     }
 }
 
