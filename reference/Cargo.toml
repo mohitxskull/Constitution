@@ -19,6 +19,9 @@ repository = "https://github.com/example/critical-systems-rust-reference"
 publish = false
 
 [workspace.dependencies]
+# Why: Vetted CLI builder API (`default-features = false`, zero proc-macros) for strict L3 UX,
+# aligned `--help`, typo suggestions, and `clap_complete` readiness without `syn`/`clap_derive`.
+clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 demo-adapter-memory = { path = "crates/adapter-memory" }
 demo-core = { path = "crates/core" }
 demo-engine-control = { path = "crates/engine-control" }

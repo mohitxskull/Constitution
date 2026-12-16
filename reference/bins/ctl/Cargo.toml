@@ -10,6 +10,7 @@ publish.workspace = true
 readme = false
 
 [dependencies]
+clap.workspace = true
 demo-adapter-memory.workspace = true
 demo-core.workspace = true
 demo-engine-control.workspace = true

@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.6 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 1.7 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -1057,8 +1057,12 @@ too-many-arguments-threshold = 5
 
 ### 20.2 Operator-grade CLI contract (`bins/<project>-ctl` & binary CLIs)
 
-- **[CLI-01] `[test]` Strict `<bin> <noun> <verb> [flags]` grammar:** Resource-first subcommands
-  everywhere (`ctl actuator arm`, `ctl ledger verify`, `ctl journal replay`).
+- **[CLI-01] `[test]` Strict `<bin> <noun> <verb> [flags]` grammar on a vetted CLI parser:**
+  Every `L3` binary uses a resource-first hierarchy (`ctl actuator arm`, `ctl ledger verify`,
+  `ctl journal replay`) built on a vetted CLI parser (**`clap` builder API** with
+  `default-features = false`, zero proc-macros, for aligned `--help`, typo suggestions,
+  `--flag=value` parsing, and `clap_complete` readiness without `syn`/`clap_derive` compile
+  bloat — never hand-rolled `std::env::args()` loops in operator CLIs).
 - **[CLI-02] `[test]` Universal `--output text|json` & stream purity:** Every subcommand supports
   `--output text|json`. `stdout` emits only the primary result or versioned JSON envelope
   (`{ "schema_version": 1, "ok": true, "data": ... }` / `{ "schema_version": 1, "ok": false,

@@ -2,6 +2,10 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v1.7
+- Codified vetted CLI parsing in `[CLI-01]` (`clap` builder API with `default-features = false`, zero proc-macros, in `L3 bins/*` over hand-rolled `std::env::args()` loops).
+- Migrated `reference/bins/ctl` to `clap` builder API, proving `reference/Cargo.lock`, `deny.toml` (`multiple-versions = "deny"`, licenses, sources), and `cargo-machete` against real external crates.io dependencies.
+
 ## v1.6
 - Mandated per-crate `description = "..."` and workspace-inherited `readme = false`, `publish = false`, and `repository` in `[ARCH-08]` and `[LINT-03]`.
 - Hardened `reference/` to full self-compliance: fixed duplicate public paths (`[MOD-06]`), added typed `bins/ctl/src/error.rs` eliminating `Result<_, String>` (`[ERR-02]`), added JSON string escaping in `bins/ctl/src/output.rs`, added executable doctests in `crates/core`, added `cargo xtask ci` with `--locked` on all Cargo invocations, and expanded `xtask/src/gate.rs` to dynamically scan all `engine-*`/`adapter-*` crates and enforce all `[LINT-03]` detectors with live-needle self-tests.

@@ -1,6 +1,6 @@
 # Critical-Systems Rust Reference Workspace
 
-Reference vertical slice proving every rule in `CONSTITUTION.md` v1.6 compiles and passes its own gate.
+Reference vertical slice proving every rule in `CONSTITUTION.md` v1.7 compiles and passes its own gate.
 
 ## Commands
 

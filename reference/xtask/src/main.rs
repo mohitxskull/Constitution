@@ -1,4 +1,4 @@
-//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.6.
+//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.7.
 
 mod gate;
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "1.6";
+pub const CONSTITUTION_VERSION: &str = "1.7";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
