@@ -2,6 +2,12 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v3.0
+- **Major amendment:** resolves seven internal contradictions. `[BLD-01]` now scopes the zero-proc-macro rule to product crates so isolated `xtask` tooling follows `[ARCH-06]`; `[SAFE-04]`/`[MEM-01]` restrict `BTreeMap`/`BTreeSet` to cold paths and require fixed-capacity hot-path indexes; `[MEM-02]` forbids wrapping generations and retires exhausted slots; `[NUM-01]` bans the complete operator set (`Add`..`Rem`, `Neg`, shifts and all assign variants) with `[LINT-03]`/§22 referencing it instead of duplicating it; `[LINT-01]` adds `unexpected_cfgs`, stack/type-size Clippy lints, environment-method bans, `Result::err`, and `hashbrown` collection bans while reconciling the `L2a` keyed-SipHash exception; §1.2 fixes the `adapter-<target>` artifact tree; and `[CLI-02]` renames the JSON envelope field `data` to `result`. `[LINT-03]` is reassigned by capability per `[LINT-05]`, and `[BUD-01]` now counts AST control-flow nesting rather than whitespace indentation.
+- **New critical-systems rules:** `[MEM-09]` stack/type-size/layout budgets, `[MEM-10]` backpressure taxonomy, `[MEM-11]` drop safety, `[MEM-12]` lock hierarchy and cancel-safety proofs, `[NUM-07]` clock domains and suspend-aware monotonicity, `[NUM-08]` deterministic floating point, `[AUTH-05]` startup self-test before arming, `[SEC-06]` non-blocking telemetry, `[SEC-07]` bounded metric cardinality, `[SEC-08]` process hardening and banned crypto primitives, `[DOC-03]` machine-checked hazard/invariant traceability, `[BLD-05]` reproducible release builds, and `[DEP-04]` compile-time code execution allowlist.
+- **Adoption:** `[CHAR-08]` adds Stage 0 (envelope and baseline) and `[CHAR-12]` defines the mechanical Stage 0 -> Stage 3 conversion sequence.
+- **Reference convergence:** `reference/` now uses non-wrapping arena generations, a fixed-capacity zero-alloc command index, externalized runtime SQL artifacts, AST-resolved artifact loading, the full arithmetic Dylint operator set, and the hardened Clippy configuration; `bins/ctl` emits the `result` envelope field.
+
 ## v2.1
 - Completed `[MOD-08]`: declared `sql/` and `resources/` artifact homes, limited embedding to languages with pinned native parsers, and made the literal ban an explicit §22 review item until a compiler late pass exists. Added the artifact inventory to the `[LINT-03]` specification.
 

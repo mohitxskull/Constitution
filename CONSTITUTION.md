@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 2.1 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 3.0 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -109,9 +109,13 @@
      architecture for smaller diffs or carry debt ratchets — extract domain specs into `L0` `//!`
      headers and golden fixtures first, stand up `xtask`/`arch-gate`, and rebuild bottom-up
      (`L0 -> L1 -> L2a || L2b -> L3`) in the exact §1.2 anatomy.
-- **[CHAR-08] `[review]` Three build-up conformance stages:** Clean-slate builds and rewrites
-  progress through three verifiable milestones (zero legacy shims at any stage; **only Stage 3 is
-  deployable to production**):
+- **[CHAR-08] `[review]` Four conformance stages:** Clean-slate builds and rewrites progress
+  through four verifiable milestones (Stage 0 is the pre-code baseline; zero legacy shims at any
+  stage; **only Stage 3 is deployable to production**):
+  - *Stage 0 — Envelope & Baseline:* pin the in-service revision, record deployed configurations,
+    trust boundaries and recovery dependencies, capture sanitized inputs/durable state/observed
+    outcomes as fixtures, seed `[HAZ-*]`/`[INV-*]` IDs, and write the `L0` glossary plus the config
+    schema. Exit: a reproducible baseline and a signed comparison plan ([CHAR-09]).
   - *Stage 1 — Kernel & Gate:* `xtask` + self-tested `arch-gate`, `L0 core`, `L1 ports`, `L2b`
     concrete engines, unit + `proptest` + DST green.
   - *Stage 2 — Runtime, Persistence & Replay:* `L2a` adapters, `L3` binaries, durability tests,
@@ -144,6 +148,13 @@
   deadline enter `Ambiguous`. Restart from durable intent, inject a late acknowledgement
   and verify one debit, no second dispatch and reconciliation against the settlement record.
   If that record is unavailable, keep the transfer blocked and expose its status to the operator.
+- **[CHAR-12] `[review][test]` Mechanical adoption sequence:** Convert a repository in this
+  order, never skipping a stage: (0) envelope and baseline ([CHAR-09]); (1) extract `L0` domain
+  types, math and FSM from existing code with golden fixtures; (2) stand up `xtask` +
+  `arch-gate` and make the current tree pass structural checks; (3) split `L1` ports and `L2b`
+  Sans-IO engines behind `step()`; (4) add `L2a` adapters and `L3` binaries; (5) wire durability,
+  replay and CLI contracts; (6) close §14.2 lanes and §22 evidence. Each stage lands as its own
+  reviewed change with exit evidence; a later stage never weakens an earlier gate.
 
 ### 0.5 Versioning and amendment policy
 
@@ -188,8 +199,8 @@
 
 - **[ARCH-01] `[rustc][arch-gate]` `L0 core` compiler lock:** `crates/core/src/lib.rs`
   starts with `#![cfg_attr(not(test), no_std)]` (`extern crate alloc;` permitted for ordered
-  containers like `BTreeMap` and pre-allocated `Vec`), and its **`[dependencies]` table is
-  empty**. `rustc` natively makes `std::fs`, `std::net`, `std::env`, `std::thread`,
+  cold-path containers like `BTreeMap` ([SAFE-04]) and pre-allocated `Vec`), and its
+  **`[dependencies]` table is empty**. `rustc` natively makes `std::fs`, `std::net`, `std::env`, `std::thread`,
   `std::process`, `std::time::Instant::now`, `println!`, and `RandomState` `HashMap`
   uncompilable in production `L0` builds. (`[dev-dependencies]` may include `proptest` and `trybuild`;
   `#[cfg(kani)]` harnesses are compiled by `cargo kani`.)
@@ -265,8 +276,8 @@ impl Engine {
 │   │   └── src/{lib.rs, error.rs, config.rs, state.rs, step.rs, interlock.rs, reconcile.rs}
 │   ├── adapter-<target>/            # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
 │   │   ├── migrations/              # numbered DDL migrations; zero .md
-│   ├── sql/                     # named runtime statements with bound parameters; zero .md
-│   ├── resources/               # embedded JSON/TOML/HTML documents; zero .md
+│   │   ├── sql/                     # named runtime statements with bound parameters; zero .md
+│   │   ├── resources/               # embedded JSON/TOML documents with pinned parsers; zero .md
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs, schema.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
 ├── xtask/                           # isolated workspace gate & automation binary
@@ -423,7 +434,9 @@ impl Engine {
   Apply the 100-line parent budget to `lib.rs` and source files with a sibling module
   directory. Dedicated test files use the test budget. For each inline `#[cfg(test)] mod`,
   count distinct token-bearing lines from the opening through closing brace, excluding
-  comments. Measure functions with Clippy's `too_many_lines` lint.
+  comments. Measure functions with Clippy's `too_many_lines` lint. Control-flow nesting depth
+  counts nested AST control-flow nodes (`if`, `match`, `loop`, `for`, `while`), never
+  whitespace indentation, which `rustfmt` owns.
 
 | Unit | Hard Ceiling | Target | Enforcer |
 | :--- | :---: | :---: | :--- |
@@ -442,7 +455,7 @@ impl Engine {
 | Directory depth below `<crate>/src/` | **3** | <= 2 | `arch-gate` |
 | Parameters per function | **5** | <= 3 | `clippy.toml` |
 | Cognitive complexity per function | **15** | <= 10 | `clippy.toml` |
-| Control-flow indentation depth | **3** | <= 2 | `arch-gate` |
+| Control-flow AST nesting depth | **3** | <= 2 | `arch-gate` |
 
 ---
 
@@ -461,9 +474,15 @@ impl Engine {
   (valid) and negative (rejected) spaces explicit.
 - **[SAFE-04] `[rustc][arch-gate]` Deterministic collections & HashDoS boundary:** Unordered
   `std::collections::{HashMap, HashSet}` (`RandomState`) are forbidden in `L0 core` (enforced by
-  `#![cfg_attr(not(test), no_std)]`) and `L2b engines` (enforced by `arch-gate`). Use
-  `FixedArena` (§11.1), `BTreeMap`, `BTreeSet`, or sorted slices. Untrusted external ingress maps
-  in `L2a` use `BTreeMap` or DoS-resistant keyed SipHash.
+  `#![cfg_attr(not(test), no_std)]`) and `L2b engines` (enforced by `arch-gate`). `BTreeMap` and
+  `BTreeSet` are permitted only on cold/control-plane paths (startup, `L2a` adapters, `L3`
+  binaries, reconciliation, tests) and in pure `L0` functions outside `step()`/`transition()`.
+  Zero-alloc hot paths use pre-allocated fixed-capacity storage only: `FixedArena` handles
+  (§11.1), an open-addressed index table sized at startup, a fixed-capacity sorted `Vec` for
+  small bounded N, or intrusive arena indices. A `BTreeMap` node allocates on insertion and is
+  therefore forbidden inside hot-path `step()`/`transition()` ([MEM-01]). Untrusted external
+  ingress maps in `L2a` use `BTreeMap` or a DoS-resistant keyed SipHash map annotated with a
+  reasoned `#[expect(clippy::disallowed_types)]`.
 
 ### 4.2 Assertions versus operational errors
 
@@ -570,6 +589,11 @@ pub struct ActuationPermit {
   domain-separated SHA-256 digest of exact parameters (bounded pending table; persisted consumed
   nonces). Policy functions are pure, deny by default, log the matched rule ID, allow zero remote
   overrides, and enforce idempotency on every mutating command.
+- **[AUTH-05] `[test][review]` Startup self-test before arming:** `SafeHold -> Nominal` requires a
+  POST that verifies storage durability pragmas, schema checksums, the latest audit-checkpoint
+  signature, clock sanity and domain, disk headroom, crypto known-answer tests, and cross-field
+  configuration invariants. It emits a redacted effective-configuration record (secret references
+  only) and refuses to arm on any failure. Every check has a fault-injection test.
 
 ---
 
@@ -664,8 +688,9 @@ impl core::error::Error for Error {}
 - **[NUM-01] `[clippy][arch-gate][test]` Fixed-width integers & no arithmetic operator overloading:**
   Domain, storage, and wire models use explicit widths (`u8`..`u128`, `i8`..`i128`); `usize`/
   `isize` appears solely at in-memory slice indexing boundaries. Never implement
-  `core::ops::{Add, Sub, Mul, Div, Rem}` on domain quantities — expose named checked methods
-  (`try_add`, `checked_mul_ratio`, `saturating_elapsed_since`). In CI use a compiler late lint
+  `core::ops::{Add, Sub, Mul, Div, Rem, Neg, Shl, Shr, AddAssign, SubAssign, MulAssign,
+  DivAssign, RemAssign, ShlAssign, ShrAssign}` on domain quantities — expose named checked
+  methods (`try_add`, `checked_mul_ratio`, `saturating_elapsed_since`). In CI use a compiler late lint
   on domain crates to resolve the actual traits, including aliases and macro expansions.
   Test a rejected aliased implementation and an accepted local namesake. Use lossless `From` or checked
   `TryFrom` (no silent `as` casts).
@@ -698,6 +723,19 @@ impl core::error::Error for Error {}
   literal. Where a driver exposes a typed value, use it at the boundary. `arch-gate` reports
   crate-local literals appearing in both a write and a comparison position as a best-effort
   detector with live-needle tests; unresolved cases are documented per [LINT-05].
+- **[NUM-07] `[rustc][arch-gate][test]` Clock-domain separation & suspend-aware monotonicity:**
+  Every time origin is a distinct newtype (`MonotonicNanos` local, `WallNanos`, `RemoteNanos`) so
+  a remote timestamp cannot be compared with a local lease deadline. Where host suspend or VM
+  pause is in the threat model, watchdog and lease expiry use `CLOCK_BOOTTIME` (or a tested
+  suspend-fault detector), never bare `CLOCK_MONOTONIC`. Ordering of same-tick events uses
+  `(MonotonicNanos, SequenceId)`; a bare timestamp is never a unique key.
+- **[NUM-08] `[test][review]` Deterministic floating-point profile:** In permitted float domains
+  (guidance, robotics, DSP, sensor fusion), no implicit fused multiply-add contraction: write
+  separate operations, or an explicit `mul_add` only where every target implements identical
+  semantics. Canonicalize NaNs before comparison or serialization, reject non-finite and
+  out-of-bounds values at ingress, pin target features that change FP codegen, and keep bit-exact
+  cross-architecture replay vectors for every FP-bearing transition. `f32`/`f64` remain
+  forbidden in money, risk, and interlock predicates ([NUM-03]).
 
 ---
 
@@ -837,22 +875,29 @@ pub fn transition(
   and `Outbox` capacities at startup. Hot-path `step()` and `transition()` calls perform **zero
   dynamic heap allocations**, proven by `assert_zero_alloc` using a vetted external counting-
   allocator dev-dependency crate in test/bench targets (never writing `unsafe impl GlobalAlloc`
-  inside workspace crates).
+  inside workspace crates). Forbidden inside those calls: `BTreeMap`/`BTreeSet` insertion,
+  `Vec`/`String` growth, `Box`, and any collection without a startup-reserved capacity. Prove the
+  insert, remove and capacity-overflow boundaries, not only the steady state.
 - **[MEM-02] `[review][test]` Generational slot arenas over pointer graphs:** Store active
   entities in contiguous pre-allocated arrays indexed by 64-bit ABA-safe `SlotId { index: u32,
-  generation: u32 }` handles rather than pointer-chasing `BTreeMap<Id, Box<Entity>>` trees:
+  generation: NonZeroU32 }` handles rather than pointer-chasing `BTreeMap<Id, Box<Entity>>`
+  trees. Generations never wrap: `remove()` uses `checked_add(1)`; when the next generation would
+  overflow, the slot is permanently retired (never returned to the free list) and a retirement
+  counter records it. `wrapping_add` on a generation is forbidden. A `u64` generation is
+  permitted when the handle-width budget allows; the default 64-bit handle uses `NonZeroU32`.
 
 ```rust
 /// 64-bit ABA-safe handle into a pre-allocated contiguous `FixedArena<T>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotId {
     index: u32,
-    generation: u32,
+    generation: NonZeroU32, // never zero, never wraps
 }
 
 pub struct FixedArena<T> {
     slots: Vec<Slot<T>>,      // allocated once via with_capacity(cap) at startup
-    free_indices: Vec<u32>,   // O(1) free list; generation bumps on every remove()
+    free_indices: Vec<u32>,   // capacity == slots.len(); push never reallocates
+    retired_count: u32,      // slots permanently removed after generation exhaustion
 }
 ```
 
@@ -868,6 +913,19 @@ pub struct FixedArena<T> {
 - **[MEM-05] `[review][test]` Paced batching & priority halt lanes:** Drain inbound rings in
   bounded batches (`batch_count_max`), polling emergency halt, watchdog, and health channels
   first (`biased;` / priority poll) so traffic spikes never starve safety interlocks.
+- **[MEM-09] `[clippy][arch-gate][test]` Worst-case stack, type-size and layout budgets:**
+  Every hot-path type (`Error`, `InboundEvent`, `OutboundCommand`, engine state, boxed futures)
+  declares a byte budget in `//! # Resource Budget` and proves it with
+  `const { assert!(size_of::<T>() <= BUDGET) }`. `clippy::result_large_err`,
+  `clippy::large_enum_variant` and `clippy::large_futures` are denied. Every named worker thread
+  sets an explicit `stack_size`; `nightly` records `-Z emit-stack-sizes` and enforces the
+  documented worst-case call-stack ceiling. Types crossing the wire or arena boundary also
+  assert alignment and field order.
+- **[MEM-10] `[review][test]` Explicit backpressure taxonomy:** Every bounded queue or channel
+  declares and tests its overflow policy in `//! # Resource Budget`: reject-at-ingress for
+  commands and orders, coalesce-latest for sensor/market ticks, fail-safe halt for safety
+  interlock events. Boundary tests cover a full queue, a one-slot queue, and concurrent
+  producers.
 
 ### 11.3 Edge async, ARM64 atomics and process lifecycle
 
@@ -884,13 +942,25 @@ pub struct FixedArena<T> {
   SafeDisarmAndFlush -> HardStop`. `[profile.release]` sets `panic = "abort"` and
   `overflow-checks = true`, paired with supervisor restart rate-limits and out-of-process
   hardware watchdogs.
+- **[MEM-11] `[review][test]` Drop safety and consuming close:** `Drop` never panics, never
+  blocks on I/O, and never silently discards a flush failure. A resource whose close can fail
+  exposes `close(self) -> Result<(), Error>`; `Drop` is the documented fail-safe fallback that
+  increments a counter or enters a safe state. Tests drop after every partial operation and
+  during unwinding.
+- **[MEM-12] `[review][test]` Lock hierarchy, poisoning and cancel-safety proofs:** With more
+  than one lock in `L2a`/`L3`, `//! # Invariants` states a total acquisition order and a test
+  exercises it. Poisoning policy is explicit: recover only after re-validating the invariant, or
+  fail-stop. Every `select!` arm documents why cancellation at each await point leaves state
+  consistent; `await_holding_lock` covers only the mechanical lock case. Locks are released
+  before any bounded flush or join.
 
 ---
 
 ## 12. Compile-Speed Architecture and Feedback Loops
 
-- **[BLD-01] `[arch-gate]` Structural compile-speed laws:** (1) Zero proc-macros in `L0`, `L1`,
-  `L2b`, and `xtask`; (2) concrete non-generic `L2b` engines + de-monomorphized inner functions
+- **[BLD-01] `[arch-gate]` Structural compile-speed laws:** (1) Zero proc-macros in product
+  crates `L0`, `L1`, and `L2b` (isolated `xtask` tooling follows the [ARCH-06] allowlist);
+  (2) concrete non-generic `L2b` engines + de-monomorphized inner functions
   (§4.4) for multi-core Cargo `.rmeta` pipelining; (3) single `tests/it.rs` integration binary
   per crate; (4) zero `build.rs` in `crates/*`.
 - **[BLD-02] `[arch-gate]` Tuned dev/test profiles & static parallel linker:** Configure static
@@ -933,6 +1003,11 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
   speed via `cargo build --timings` and `cargo llvm-lines` (`nightly`). Target incremental times
   on a reference 8-core developer workstation are **<= 5s (`quick`)** and **<= 45s (`verify`)**;
   these are optimization targets, **never** met by dropping tests, assertions, or DST seeds.
+- **[BLD-05] `[arch-gate]` Reproducible release builds:** A reproducible `--locked` build sets
+  `CARGO_INCREMENTAL=0`, remaps workspace and registry paths with `--remap-path-prefix`, fixes
+  `SOURCE_DATE_EPOCH` from the signed commit, and runs twice into different target directories
+  producing identical binary digests. The release manifest records the digest and attaches a
+  `cargo-auditable`/CycloneDX SBOM. A mismatch blocks release.
 
 ---
 
@@ -984,6 +1059,7 @@ unsafe_code = "forbid"                    # Zero unsafe anywhere in workspace; n
 missing_docs = "deny"                     # Every pub item documented directly in source (§16)
 unused_must_use = "deny"
 missing_debug_implementations = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] } # Kani proof harnesses only
 
 [workspace.lints.rustdoc]
 all = { level = "deny", priority = -1 }   # Broken [intra::doc::links] & invalid rustdoc fail build
@@ -1014,6 +1090,9 @@ cast_possible_wrap = "deny"
 cast_sign_loss = "deny"
 float_cmp = "deny"
 large_stack_arrays = "deny"
+result_large_err = "deny"
+large_enum_variant = "deny"
+large_futures = "deny"
 mem_forget = "deny"
 rc_buffer = "deny"
 rc_mutex = "deny"
@@ -1029,18 +1108,24 @@ too-many-lines-threshold = 80
 too-many-arguments-threshold = 5
 
 disallowed-types = [
-    { path = "std::collections::HashMap", reason = "Use FixedArena or BTreeMap for deterministic iteration ([SAFE-04])" },
+    { path = "std::collections::HashMap", reason = "Use FixedArena or BTreeMap for deterministic iteration ([SAFE-04]); keyed SipHash in L2a requires a reasoned #[expect]" },
     { path = "std::collections::HashSet", reason = "Use FixedArena or BTreeSet for deterministic iteration ([SAFE-04])" },
+    { path = "hashbrown::HashMap", reason = "Bypassing the std HashMap ban is forbidden ([SAFE-04])" },
+    { path = "hashbrown::HashSet", reason = "Bypassing the std HashSet ban is forbidden ([SAFE-04])" },
 ]
 
 disallowed-methods = [
     { path = "core::result::Result::ok", reason = "[ERR-03] Handle the error or propagate it with ?" },
+    { path = "core::result::Result::err", reason = "[ERR-03] Handle the error or propagate it with ?" },
     { path = "core::result::Result::unwrap_or_default", reason = "[ERR-03] Match the error explicitly" },
     { path = "std::time::SystemTime::now", reason = "Inject wall clock from one L2a adapter ([NUM-05])" },
     { path = "std::time::Instant::now", reason = "Pass MonotonicNanos by value into L0/L2b ([NUM-05])" },
     { path = "std::thread::sleep", reason = "Sleeping tests and unbounded blocking sleeps are forbidden ([VER-02])" },
     { path = "std::process::exit", reason = "Return ExitCode from main so Drop and flush run ([CLI-05])" },
     { path = "std::env::var", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::var_os", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::vars", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::vars_os", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
 ]
 ```
 
@@ -1051,12 +1136,17 @@ disallowed-methods = [
 ### 14.1 Executable `arch-gate` specification
 
 - **[LINT-03] `[arch-gate]` Self-tested static architecture gate:** `xtask` runs `arch-gate`
-  (emitting 3-part diagnostics: `[RULE-ID] path:line`, violated rule, exact remediation) checking:
-  1. Closed-world root whitelist (`.cargo/config.toml`, `README.md <= 50` lines), zero `docs/`
-     and zero subcrate `.md` files, zero `mod.rs` anywhere, max 1 `tests/it.rs` per crate, zero
-     `build.rs` in `crates/*`, zero runtime dependencies in `L0`, §1.2 tooling isolation, non-empty `description`
-     and `readme = false` in every crate `Cargo.toml`, crate naming grammar, layer
-     skeletons, orphan-library absence, and `fixtures/MANIFEST.sha256` (`sha256sum -c`).
+  (emitting 3-part diagnostics: `[RULE-ID] path:line`, violated rule, exact remediation).
+  Following [LINT-05], every check has exactly one owner: `arch-gate` owns structural and
+  syntactic facts, `rustc`/Clippy own lints they already implement, a Dylint late pass owns only
+  rules needing type or call-graph resolution, and [review] owns semantic judgment. `arch-gate`
+  checks:
+  1. *Manifests and inventory (Cargo metadata):* closed-world root whitelist
+     (`.cargo/config.toml`, `README.md <= 50` lines), zero `docs/` and zero subcrate `.md` files,
+     zero `mod.rs` anywhere, max 1 `tests/it.rs` per crate, zero `build.rs` in `crates/*`, zero
+     runtime dependencies in `L0`, §1.2 tooling isolation, non-empty `description` and
+     `readme = false` in every crate `Cargo.toml`, crate naming grammar, layer skeletons,
+     orphan-library absence, and `fixtures/MANIFEST.sha256` (`sha256sum -c`).
      Parse manifests structurally. Include optional and target-specific runtime declarations,
      resolve workspace inheritance and aliases, and identify local edges by canonical path.
      Require explicit paths for internal dependencies. Comments, dev dependencies, build
@@ -1065,21 +1155,30 @@ disallowed-methods = [
      `cargo metadata --format-version 1 --all-features --locked --offline` across targets.
      Resolve package IDs to member directories. Require every production library to be
      reachable from a binary. This union check does not replace separate feature builds.
-  2. Diamond DAG (`depth <= 4`), `#![cfg_attr(not(test), no_std)]` on `L0`, zero proc-macro/
-     async/I/O deps in `L0`/`L1`/`L2b`, zero edges between `adapter-*` and `engine-*`, zero
-     leaked third-party types in `L0`/`L1`/`L2b`, and zero `#[non_exhaustive]` on internal
-     workspace enums.
-  3. Zero `HashMap`/`HashSet` or wall-clock calls in `L0`/`L2b`; zero `prelude`, `pub use *`,
-     `core::ops::{Add,Sub,Mul,Div}` on domain quantities, unbenchmarked `#[inline]`, or §2.3
-     weasel words; all §3 executable-SLOC and directory ceilings. Native artifacts are
-     inventoried by declared directory, canonical extension and source loading.
-  4. Zero `unsafe`, `#[deprecated]`, recursion, `unbounded_channel`, `Arc<Mutex<_>>` in
-     `core`/`engines`, control-flow `Ordering::Relaxed`, `sh -c`, silent `Result` discards,
-     `println!`/`eprintln!` outside `bins/*/src/output.rs`, `std::env::var` outside `bins/*`,
-     `.proptest-regressions`, or historical meta-comments.
-  5. **Live-needle self-tests:** every detector is verified by a unit test feeding a synthetic
-     violation fixture to prove it still fires after refactors.
-  6. **Rust syntax checks:** Parse every governed Rust file, including the gate and its tests.
+  2. *Graph and layer policy:* diamond DAG (`depth <= 4`), `#![cfg_attr(not(test), no_std)]` on
+     `L0`, zero proc-macro/async/I/O deps in `L0`/`L1`/`L2b`, zero edges between `adapter-*`
+     and `engine-*`, and zero `#[non_exhaustive]` on internal workspace enums.
+  3. *Rust syntax without type resolution:* zero `HashMap`/`HashSet` imports or paths in
+     `L0`/`L2b`; zero wall-clock calls in `L0`/`L2b`; zero `prelude` modules or glob re-exports;
+     zero unbenchmarked `#[inline]`; zero §2.3 weasel words; all §3 executable-SLOC and directory
+     ceilings;
+     zero `if <expr>.is_err() {}` silent discards; and native artifacts inventoried by declared
+     directory, canonical extension, and `include_str!`/`include_bytes!` loading path resolved
+     crate-relative through the AST.
+  4. *Forbidden constructs:* zero `#[deprecated]`, `unbounded_channel`, `Arc<Mutex<_>>` in
+     `core`/`engines`, control-flow `Ordering::Relaxed`, `sh -c`, `std::env::var*` outside
+     `bins/*`, `.proptest-regressions`, and `println!`/`eprintln!` outside
+     `bins/*/src/output.rs` (the path-specific complement to Clippy's global
+     `print_stdout`/`print_stderr`).
+  5. *Delegated owners (no duplicate detector):* `unsafe_code`, `#[allow]`, `println!`/
+     `eprintln!` and the `.ok()`/`.unwrap_or_default()` discards fail under the [LINT-01]
+     `rustc`/Clippy configuration; `std::env::var*` and wall-clock methods also fail under
+     `disallowed_methods`; recursion, leaked third-party types and the [NUM-01] operator set are
+     proven by the Dylint late pass, `cargo-public-api` and §22 review; hazard/invariant
+     traceability is checked by [DOC-03].
+  6. **Live-needle self-tests:** every `arch-gate` detector is verified by a unit test feeding a
+     synthetic violation fixture to prove it still fires after refactors.
+  7. **Rust syntax checks:** Parse every governed Rust file, including the gate and its tests.
      Fail on parse errors. Inspect syntax nodes across line breaks and nested scopes. Test
      rejection of actual violations alongside acceptance of comments, example strings and
      unrelated identifiers. Report the offending source line. Source inspection precedes
@@ -1149,6 +1248,11 @@ disallowed-methods = [
   re-exports. Inline `//` comments explain *why*, math, or atomic ordering — never restating
   syntax, never commented-out code, and never historical refactoring notes or rule citations.
   Bare `TODO`s (`TODO(#123): ...` required) are forbidden.
+- **[DOC-03] `[arch-gate][test]` Machine-checked hazard & invariant traceability:** `arch-gate`
+  parses `[HAZ-*]` and `[INV-*]` declarations and citations in `//!` headers and test names. Every
+  declared `[HAZ-*]` cites at least one `[INV-*]`, one positive test, and one fault test; every
+  declared `[INV-*]` is cited by at least one test or `#[kani::proof]`. Orphan declarations and
+  dangling citations fail. Review still challenges assumptions and records residual risk.
 
 ---
 
@@ -1171,6 +1275,11 @@ disallowed-methods = [
   in external vetted repositories audited via `cargo-geiger` and Miri/ASan. Commit `Cargo.lock`,
   enforce `--locked`, pin CI actions by full commit SHA, and ban `openssl`, `native-tls`,
   `serde_yaml`, `lazy_static`, unpinned git deps, and external path deps.
+- **[DEP-04] `[deny][review]` Compile-time code execution allowlist:** `build.rs` and proc-macros
+  execute with the developer's authority even when the crate contains no `unsafe`. Every
+  third-party crate in the production graph that runs compile-time code is listed in a reviewed
+  allowlist with owner and purpose, and `cargo metadata`/`cargo-geiger` evidence fails on any
+  unlisted build script or proc-macro. `build.rs` remains banned in `crates/*` ([ARCH-06]).
 
 ---
 
@@ -1211,6 +1320,21 @@ disallowed-methods = [
   custody keys are generated inside HSM/KMS boundaries (never exported raw in plaintext), rotated
   under dual-control verification, and zeroized on retirement. Production binaries verify signed
   release provenance and monotonic release version numbers to block downgrade/rollback attacks.
+- **[SEC-06] `[review][test]` Non-blocking bounded telemetry:** Hot control threads never format
+  or write JSON logs directly; they push pre-sized records into a bounded telemetry ring drained
+  by a cold thread. A full ring increments a drop counter via an explicit handler ([ERR-03]) and
+  never blocks the control loop. Formatting, I/O, and deallocation of retired buffers happen off
+  the hot path. Tests prove the producer remains non-blocking with a stalled drain.
+- **[SEC-07] `[test][review]` Bounded metric cardinality:** Metric labels are bounded
+  enumerations. Unbounded identifiers (command, account, peer, path, message) are forbidden as
+  labels and belong in redacted logs or spans. Each registry declares its maximum series count
+  and a test asserts the bound.
+- **[SEC-08] `[test][review]` Process hardening & banned crypto primitives:** Production binaries
+  set `PR_SET_DUMPABLE = 0` and `RLIMIT_CORE = 0` before touching secrets (via a vetted crate; no
+  hand-written `unsafe`), and zeroize ingress scratch buffers after parsing. Ban SHA-1, MD5,
+  non-AEAD encryption, and ECB mode; use SHA-256/SHA-512, an AEAD (AES-GCM or
+  ChaCha20-Poly1305), and Ed25519. HSM/KMS legacy primitives are permitted only behind a
+  documented boundary.
 
 ---
 
@@ -1236,7 +1360,7 @@ disallowed-methods = [
   CLIs).
 - **[CLI-02] `[test]` Universal `--output text|json` & stream purity:** Every subcommand supports
   `--output text|json`. `stdout` emits only the primary result or versioned JSON envelope
-  (`{ "schema_version": 1, "ok": true, "data": ... }` / `{ "schema_version": 1, "ok": false,
+  (`{ "schema_version": 1, "ok": true, "result": ... }` / `{ "schema_version": 1, "ok": false,
   "error": { "code", "kind", "message", "remediation" } }`). Human `text` mode aligns columns
   with unit headers (`LATENCY_US`, `PRESSURE_KPA`), honors `NO_COLOR`, and disables ANSI/spinners
   when `stdout` is not a TTY.
@@ -1309,21 +1433,25 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 - **Build-up PRs** declare the milestone and scope implemented so far. Apply §21 change
   gates and §22 checks to that scope. Record each outstanding check, owner and target
   milestone. Keep deployment disabled. A milestone requires all §0.3 deliverables through
-  that stage. Existing controls cannot be downgraded.
+  that stage. Stage 0 lands the pinned baseline, sanitized fixtures and `[HAZ-*]`/`[INV-*]`
+  seeds before structural work begins ([CHAR-08], [CHAR-12]). Existing controls cannot be
+  downgraded.
 - **Production PRs** require all 25 checks and the union of applicable §21 change gates.
   Review release controls in checks 1 and 25 against the proposed change.
 - **Stage 3 and deployment** require all 25 checks against the exact release candidate,
   including actual release results and recovery evidence. PR approval alone cannot authorize
   deployment. Emergency containment follows §21 without conferring release approval.
 
-1. **Gate evidence & pinned version (`[CHAR-03]`, `[LINT-04]`):** did `cargo xtask ci` exit `0`
-   offline with zero warnings, zero `#[allow]`/`#[deprecated]` attributes, and pinned version?
-   Does the release gate reject incomplete or mismatched evidence per `[GOV-04]`?
-2. **In-code specification & traceability (`[CHAR-07]`, `[DOC-01]`, `[VER-02]`):** do
+1. **Gate evidence & pinned version (`[CHAR-03]`, `[LINT-04]`, `[BLD-05]`):** did `cargo xtask ci`
+   exit `0` offline with zero warnings, zero `#[allow]`/`#[deprecated]` attributes, and pinned
+   version? Does the release gate reject incomplete or mismatched evidence per `[GOV-04]`, and do
+   two clean builds produce identical binary digests per `[BLD-05]`?
+2. **In-code specification & traceability (`[CHAR-07]`, `[DOC-01]`, `[DOC-03]`, `[VER-02]`):** do
    `core/src/lib.rs` (`//! # Glossary`), `//! # Threat Model`, `//! # Resource Budget`,
    `//! # Design Decisions`, `[INV-*]` IDs, and transition matrices pass `cargo doc --no-deps
    --document-private-items` and `cargo test --doc`? Are baseline differences explained and
-   hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`?
+   hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`, with
+   bidirectional `[HAZ-*]`/`[INV-*]` traceability machine-checked per `[DOC-03]`?
 3. **Closed-world anatomy, zero external docs & zero `mod.rs` (`[ARCH-06]`, `[MOD-01]`):** do
    root entries match §1.2 (`README.md <= 50` lines, zero `docs/`, zero subcrate `.md`), with
    layer skeletons, native artifacts confined to declared directories with zero
@@ -1350,14 +1478,16 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 10. **Assertions & zero silent discards (`[SAFE-05]`, `[SAFE-06]`, `[ERR-03]`):** do operational
     errors return typed `Result`s (zero `let _ =`/`.ok()` discards, zero `unwrap`/`expect` in
     production), while internal invariants use release-active pair `assert!` and `const { assert! }`?
-11. **Authority & graded interlocks (`[AUTH-01]`–`[AUTH-04]`):** are dangerous actions guarded by
-    typestates, active monotonic watchdogs, and value-consumed permits (`trybuild`-proven), with
-    `Nominal -> Degraded -> SafeHold -> EmergencyHalt` blast-radius isolation?
-12. **Checked domain math, SI units & plausibility (`[NUM-01]`–`[NUM-06]`):** are `f32`/`f64`,
-    `usize`, and `core::ops::{Add,Sub,Mul,Div}` excluded from domain quantities; are iterators
-    used over cursor math; are money, SI units, `Index`/`Count`/`SizeBytes` strongly typed; are
-    `Clock` and `Entropy` injected; are semantic literals single-owned constants; and do feeds
-    enforce freshness and slew-rate plausibility?
+11. **Authority & graded interlocks (`[AUTH-01]`–`[AUTH-05]`):** are dangerous actions guarded
+    by typestates, active monotonic watchdogs, and value-consumed permits (`trybuild`-proven),
+    with `Nominal -> Degraded -> SafeHold -> EmergencyHalt` blast-radius isolation, and does a
+    POST gate every `SafeHold -> Nominal` arming with a redacted effective-config dump?
+12. **Checked domain math, SI units, clocks & plausibility (`[NUM-01]`–`[NUM-08]`):** are
+    `f32`/`f64`, `usize`, and the full `[NUM-01]` operator set excluded from domain quantities;
+    are iterators used over cursor math; are money, SI units, `Index`/`Count`/`SizeBytes`
+    strongly typed; are `Clock` and `Entropy` injected with distinct clock-domain newtypes and
+    suspend-aware leases; is the FP profile deterministic; are semantic literals single-owned
+    constants; and do feeds enforce freshness and slew-rate plausibility?
 13. **State machines, fail-stop & replay (`[FSM-01]`–`[FSM-05]`):** does every state have one
     writer, tested transition matrix, sealed terminals (`supersedes_id`), first-class `Ambiguous`,
     persist-before-effect, cold-start reconciliation, clear `SIGABRT` vs `SafeHold` separation,
@@ -1367,15 +1497,19 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
     HMAC/Ed25519 signed checkpoints, durability settings test-verified, explicit-endianness
     frames verified before parsing, and migrations numbered, checksummed and applied with bound
     artifact-owned statements?
-15. **Generational arenas & two-plane memory (`[MEM-01]`–`[MEM-05]`):** are hot `core`/`engine`
-    paths zero-alloc (proven via external counting allocator) over `FixedArena`/`SlotId`, free of
-    `Arc<Mutex<T>>` soup, and paced by bounded batch drains with priority halt lanes?
-16. **Edge async & ARM64 atomics (`[MEM-06]`–`[MEM-08]`):** are async workers blocking-guarded,
-    lock-free across `.await`, timeout-bounded, cancel-safe, free of control-flow
-    `Ordering::Relaxed`, and wired into phased shutdown?
-17. **Zero `unsafe` & supply chain (`[DEP-01]`–`[DEP-03]`):** is `#![forbid(unsafe_code)]` active
-    workspace-wide, `--locked` enforced, prod `multiple-versions = "deny"` clean, and banned
-    crates absent?
+15. **Generational arenas & two-plane memory (`[MEM-01]`–`[MEM-05]`, `[MEM-09]`–`[MEM-11]`):**
+    are hot `core`/`engine` paths zero-alloc (proven via external counting allocator) over
+    `FixedArena`/`SlotId` with non-wrapping generations, free of `Arc<Mutex<T>>` soup, paced by
+    bounded batch drains with priority halt lanes, within stack/type-size budgets, with explicit
+    queue overflow policies, and with panic-free non-blocking `Drop` plus consuming `close`?
+16. **Edge async & ARM64 atomics (`[MEM-06]`–`[MEM-08]`, `[MEM-12]`):** are async workers
+    blocking-guarded, lock-free across `.await`, timeout-bounded, cancel-safe with documented
+    proofs, free of control-flow `Ordering::Relaxed`, governed by a total lock order and explicit
+    poisoning policy, and wired into phased shutdown?
+17. **Zero `unsafe` & supply chain (`[DEP-01]`–`[DEP-04]`):** is
+    `#![forbid(unsafe_code)]` active workspace-wide, `--locked` enforced, prod
+    `multiple-versions = "deny"` clean, banned crates absent, and every compile-time-executing
+    dependency on the reviewed allowlist?
 18. **Closed core enums & clean-cut evolution (`[SAFE-09]`, `[EXT-01]`–`[EXT-03]`):** are internal
     workspace enums closed (no `#[non_exhaustive]`, no `_ =>`), adapters open at `L2a`, and shims
     or V1/V2 runtime branches absent?
@@ -1384,10 +1518,11 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
     `cargo-mutants`, and `kill -9` crash recovery?
 20. **Class-immunity closure (`[GOV-03]`):** for bug fixes, was the test red first, was the
     workspace swept, and was prevention escalated into a type, lint, or self-tested `arch-gate`?
-21. **Secrets, key custody & OS hardening (`[SEC-02]`–`[SEC-05]`):** are secrets zeroizing with
+21. **Secrets, observability & OS hardening (`[SEC-02]`–`[SEC-08]`):** are secrets zeroizing with
     manual redacted `Debug`, absent from env/`argv`, MACs checked via `ConstantTimeEq`, paths
-    jailed, `sh -c` absent, HashDoS prevented, key custody & anti-rollback enforced, and redaction
-    canary-tested?
+    jailed, `sh -c` absent, HashDoS prevented, key custody & anti-rollback enforced, redaction
+    canary-tested, telemetry non-blocking and bounded, metric cardinality bounded, dumps disabled,
+    and banned crypto primitives absent?
 22. **DX & 3-part diagnostics (`[DX-01]`):** do `quick`/`verify` run offline post-bootstrap, do
     failures emit 3-part diagnostics, and do DST/fuzz failures print 1-command reproducers?
 23. **Operator CLI contract (`[CLI-01]`–`[CLI-05]`):** do CLIs follow `<bin> <noun> <verb>`,
