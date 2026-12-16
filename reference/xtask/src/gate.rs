@@ -2,6 +2,7 @@
 
 mod artifacts;
 mod budget;
+mod compile_time;
 mod fixtures;
 mod graph;
 pub(crate) mod manifest;

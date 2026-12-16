@@ -64,6 +64,7 @@ pub(super) fn verify(root: &Path, declared: &Graph) -> Result<(), Error> {
         }
         record_node(&members, &mut resolved, &node.id, edges)?;
     }
+    super::compile_time::check(&metadata)?;
     compare(root, declared, &resolved)
 }
 

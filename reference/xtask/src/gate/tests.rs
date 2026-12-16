@@ -562,6 +562,21 @@ fn needle_untraced_invariant_or_hazard_rejected() {
 }
 
 #[test]
+fn needle_unlisted_compile_time_crate_rejected() {
+    let mut found: std::collections::BTreeMap<&str, String> = super::compile_time::ALLOWLIST
+        .iter()
+        .map(|(name, _, _)| (*name, "id".to_owned()))
+        .collect();
+    super::compile_time::audit(&found).expect("allowlisted");
+    found.insert("serde_derive", "id".to_owned());
+    let err = super::compile_time::audit(&found).expect_err("unlisted");
+    assert_eq!(err.rule_id(), "DEP-04");
+    let stale = std::collections::BTreeMap::new();
+    let err = super::compile_time::audit(&stale).expect_err("stale allowlist");
+    assert_eq!(err.rule_id(), "DEP-04");
+}
+
+#[test]
 fn needle_duplicate_constitution_rule_and_broken_anchor_rejected() {
     let dir = temp_dir("constitution_self_check");
     fs::write(
