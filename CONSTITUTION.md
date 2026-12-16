@@ -291,7 +291,8 @@ impl Engine {
 - **[ARCH-06] `[arch-gate]` Closed root, isolated `xtask`, & `build.rs` ban:** Unlisted root
   files, stray dotfiles, Makefiles, shell scripts, `docs/` folders, and `.md` files inside any
   subdirectory fail `arch-gate`. Optional `deploy/` holds provisioning manifests only; optional
-  `vendor/` holds vendored crates for air-gapped builds. Keep `xtask` isolated from product crates.
+  `vendor/` holds vendored crates for air-gapped builds; optional `supply-chain/` holds `cargo-vet`
+  audit data. Keep `xtask` isolated from product crates.
   Limit direct runtime dependencies to the default registry's `toml`, `cargo_metadata`,
   `syn`, `proc-macro2` and `serde_json` for manifests, Cargo resolution, Rust syntax,
   source locations and machine-readable tool reports, subject to §17. Verify `fixtures/MANIFEST.sha256` via OS `sha256sum -c`

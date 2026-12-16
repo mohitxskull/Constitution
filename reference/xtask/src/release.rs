@@ -2,13 +2,15 @@
 //!
 //! Evidence is collected from the locked offline workspace, hashed with the OS
 //! `sha256sum` (`[ARCH-06]`), written to `target/release/manifest.json`, and read
-//! back through the pure `manifest::verify` step. Signing and the external §22
-//! approval are deliberately left to the release owner.
+//! back through the pure `manifest::verify` step. The manifest is signed and
+//! verified with the release owner's OpenSSH key; the actual private key and the
+//! external §22 approval stay with that owner.
 
 mod error;
 mod evidence;
 mod manifest;
 mod sbom;
+mod signing;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +19,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::Error;
+
+#[doc(inline)]
+pub(crate) use signing::{sign, verify};
 
 /// Collect release evidence, write the manifest and SBOM, then verify the manifest.
 ///

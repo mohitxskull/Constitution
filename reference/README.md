@@ -18,7 +18,8 @@ cargo xtask public-api # Compare library surfaces with manifested snapshots
 cargo xtask coverage # Production-crate line-coverage floor (85%)
 cargo xtask reproducible # Dual-directory release digest check (BLD-05)
 cargo xtask release-manifest # GOV-04 evidence manifest + CycloneDX SBOM
-cargo xtask nightly  # Sustained fuzz, feature powerset, audit, mutants
+cargo xtask release-sign|release-verify # OpenSSH manifest signing and verification (GOV-04)
+cargo xtask nightly  # careful/ASan UB hardening, sustained fuzz, powerset, audit, mutants
 cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build
 ```
 
@@ -27,8 +28,7 @@ Record a session with `--flight-path <new.db>` on `demo-ctl actuator step`; veri
 ## One-time provisioning from this directory
 
 Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny, cargo-machete, cargo-fuzz, cargo-mutants, cargo-public-api and cargo-llvm-cov with an `llvm-tools-preview` component.
-Keep the sibling `assurance/` directory with this checkout. The tools build with Rust 1.99.1. The product uses 1.100.1.
-The isolated lint uses a dated nightly; Miri and fuzzing use the `nightly` toolchain.
+Keep the sibling `assurance/` directory with this checkout. The tools build with Rust 1.99.1. The product uses 1.100.1. The isolated lint uses a dated nightly; Miri, careful, ASan and fuzzing use the `nightly` toolchain.
 
 ```bash
 set -e

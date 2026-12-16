@@ -22,6 +22,7 @@ const ALLOWED_ROOT_ENTRIES: &[&str] = &[
     "fuzz",
     "rust-toolchain.toml",
     "rustfmt.toml",
+    "supply-chain",
     "target",
     "vendor",
     "xtask",

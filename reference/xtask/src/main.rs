@@ -4,6 +4,7 @@ mod assurance;
 mod conformance;
 mod error;
 mod gate;
+mod hardening;
 mod native;
 mod release;
 
@@ -27,7 +28,9 @@ fn record_closed_sink() {
 }
 
 fn main() -> ExitCode {
-    let task = std::env::args().nth(1);
+    let mut arguments = std::env::args().skip(1);
+    let task = arguments.next();
+    let rest: Vec<String> = arguments.collect();
     let root = workspace_root();
     let result = match task.as_deref() {
         Some("arch-gate") => gate::run_all(&root, CONSTITUTION_VERSION),
@@ -44,12 +47,14 @@ fn main() -> ExitCode {
         Some("coverage") => run_coverage(&root),
         Some("reproducible") => run_reproducible(&root),
         Some("release-manifest") => release::run(&root),
+        Some("release-sign") => release::sign(&rest),
+        Some("release-verify") => release::verify(&rest),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|release-manifest|nightly|ci>`",
+            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|release-manifest|release-sign|release-verify|nightly|ci>`",
         )),
     };
     match result {
@@ -154,6 +159,7 @@ fn run_verify(root: &Path) -> Result<(), Error> {
         &["deny", "--offline", "check", "licenses", "sources"],
     )?;
     run_command(root, "cargo-machete", &["."])?;
+    run_command(root, "cargo", &["vet", "--locked"])?;
     Ok(())
 }
 
@@ -423,6 +429,8 @@ fn run_nightly(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
     run_miri(root)?;
+    hardening::run_careful(root)?;
+    hardening::run_sanitizer(root)?;
     run_proofs(root)?;
     run_public_api(root)?;
     run_coverage(root)?;

@@ -110,8 +110,10 @@ fn verify_checks(manifest: &Value, current: &Value) -> Result<(), Error> {
 /// Report written evidence and the steps that stay with the release owner.
 pub(super) fn announce(manifest: &Path, sbom: &Path) -> Result<(), Error> {
     let text = format!(
-        "release evidence written: {} and {}\n\
-         signing and the external §22 approval remain release-owner steps\n",
+        "release evidence written (unsigned): {} and {}\n\
+         next: `cargo xtask release-sign --manifest <path> --key-file <0600 path> --identity <name>`\n\
+         then: `cargo xtask release-verify --manifest <path> --allowed-signers <path> --identity <name>`\n\
+         the external §22 approval remains a release-owner step\n",
         manifest.display(),
         sbom.display()
     );

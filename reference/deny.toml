@@ -6,7 +6,7 @@ ignore = []
 
 [licenses]
 # Tooling only: cargo_metadata derives pull in Unicode identifier tables.
-exceptions = [{ crate = "unicode-ident@=1.0.27", allow = ["Unicode-3.0"] }]
+exceptions = [{ crate = "unicode-ident@1.0.27", allow = ["Unicode-3.0"] }]
 allow = [
     "Apache-2.0",
     "MIT",
@@ -21,8 +21,15 @@ deny = [
     { crate = "native-tls", reason = "Use rustls per CONSTITUTION.md [DEP-03]" },
     { crate = "serde_yaml", reason = "Unmaintained per CONSTITUTION.md [DEP-03]" },
     { crate = "lazy_static", reason = "Use std::sync::LazyLock per CONSTITUTION.md [DEP-03]" },
+    { crate = "sha1", reason = "Banned hash per CONSTITUTION.md [SEC-08]; use SHA-256/512" },
+    { crate = "md-5", reason = "Banned hash per CONSTITUTION.md [SEC-08]; use SHA-256/512" },
+    { crate = "md4", reason = "Banned hash per CONSTITUTION.md [SEC-08]; use SHA-256/512" },
+    { crate = "des", reason = "Non-AEAD cipher per CONSTITUTION.md [SEC-08]; use AES-GCM or ChaCha20-Poly1305" },
+    { crate = "ecb", reason = "ECB mode is banned per CONSTITUTION.md [SEC-08]" },
+    { crate = "rc4", reason = "Non-AEAD cipher per CONSTITUTION.md [SEC-08]; use AES-GCM or ChaCha20-Poly1305" },
 ]
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

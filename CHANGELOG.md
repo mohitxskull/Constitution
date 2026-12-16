@@ -2,6 +2,13 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## Unreleased
+- Product toolchain moved to Rust 1.100.1 (MSRV 1.100): two new Clippy lints fixed at the root, one changed trybuild snapshot regenerated, and the floating Miri nightly updated past the new MSRV.
+- Added `cargo-vet` with Mozilla/Google/Bytecode Alliance audit imports (23 crates fully audited, 86 explicit exemptions) and wired `cargo vet --locked` into `verify`.
+- Updated `cargo-deny` for 0.22.3 (the old `@=` package spec is rejected) and added `[SEC-08]` bans for SHA-1, MD5, MD4, DES, ECB and RC4.
+- Added OpenSSH-based `release-sign`/`release-verify` for the release manifest; the private key and §22 approval remain external.
+- Added `cargo careful` and AddressSanitizer steps to the nightly lane, scoped to `L0`/`L2b` and skipping the stable-pinned trybuild diagnostics.
+
 ## v4.0
 - **Major scope amendment:** conformance is certified only for new systems - trees whose architecture, code and evidence are authored under this document from inception. In-place retrofit of a pre-existing tree is non-conforming and can never be certified, however much of it is later rewritten.
 - Removed the existing-system path entirely: Stage 0 is now **Envelope & Contract** with no in-service baseline; `[CHAR-09]` keeps independent derivation from domain requirements and isolated validation; `[CHAR-12]` is a clean-build sequence from an empty repository; and `[CHAR-07]` no longer carries a migration-convergence protocol. `[GOV-05]` cutover/recovery rehearsal is removed and §22 no longer references it. Predecessor parity, cutover, rollback and recovery are operator concerns outside this document.
