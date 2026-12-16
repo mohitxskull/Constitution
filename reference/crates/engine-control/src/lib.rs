@@ -10,6 +10,8 @@
 //!   Observed time and safety revocations never roll back.
 //! - `[INV-ENG-04]`: [`Engine::claim_dispatch`] releases one permit per matching durable
 //!   intent only during a live lease and before any halt.
+//! - `[INV-ENG-05]`: [`Engine::arm_nominal`] retains a [`StartupReport`] only after every
+//!   engine-internal POST check passes; a rejected arm preserves the previous report.
 //! - `[HAZ-ENG-01]`: duplicate bus ACK releases a second permit; control `[INV-ENG-04]`.
 //!
 //! # Threat Model
@@ -27,11 +29,18 @@
 //! - [`Engine`] is a concrete non-generic Sans-IO struct taking `MonotonicNanos` by value and
 //!   emitting intents into a pre-allocated [`demo_ports::Outbox`]. Rejected alternative: embedding
 //!   storage/bus traits inside [`Engine`], which blocks zero-mock deterministic simulation.
+//! - [AUTH-05] Startup self-test is split by layer. [`Engine::arm_nominal`] runs the Sans-IO
+//!   half (mode, monotonic clock, non-zero bounds, arena/index capacity equality, lease deadline)
+//!   and retains a redacted [`StartupReport`]. The `L3` composition root must first verify
+//!   storage durability pragmas, schema checksums, the latest audit-checkpoint signature, disk
+//!   headroom, and crypto known-answer tests; this reference demonstrates only the
+//!   engine-internal half, so a successful arm here is necessary but not sufficient.
 
 pub(crate) mod config;
 pub(crate) mod error;
 pub(crate) mod interlock;
 pub(crate) mod reconcile;
+pub(crate) mod startup;
 pub(crate) mod state;
 pub(crate) mod step;
 
@@ -43,6 +52,8 @@ pub use error::{Error, ErrorKind};
 pub use interlock::OperatingMode;
 #[doc(inline)]
 pub use reconcile::{is_ambiguous, queue_ambiguous_queries};
+#[doc(inline)]
+pub use startup::StartupReport;
 #[doc(inline)]
 pub use state::{EngineState, TrackedCommand};
 #[doc(inline)]

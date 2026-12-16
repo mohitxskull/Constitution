@@ -60,8 +60,8 @@ unsafe_code = "forbid"
 missing_docs = "deny"
 unused_must_use = "deny"
 missing_debug_implementations = "deny"
-# Why: Kani sets this cfg for proof harnesses that ordinary builds must exclude.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# Why: Kani and Miri set these cfgs for harnesses that ordinary builds must exclude.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(miri)"] }
 
 [workspace.lints.rustdoc]
 all = { level = "deny", priority = -1 }

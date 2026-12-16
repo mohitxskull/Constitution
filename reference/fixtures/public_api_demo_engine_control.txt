@@ -53,6 +53,7 @@ pub fn demo_engine_control::Engine::claim_dispatch(&mut self, demo_core::time::M
 pub fn demo_engine_control::Engine::halt(&mut self)
 pub const fn demo_engine_control::Engine::mode(&self) -> demo_engine_control::OperatingMode
 pub fn demo_engine_control::Engine::new(demo_engine_control::EngineConfig) -> Self
+pub const fn demo_engine_control::Engine::startup_report(&self) -> core::option::Option<demo_engine_control::StartupReport>
 pub fn demo_engine_control::Engine::state_bytes(&self) -> alloc::vec::Vec<u8>
 pub fn demo_engine_control::Engine::step(&mut self, demo_core::time::MonotonicNanos, demo_ports::event::InboundEvent, &mut demo_ports::outbox::Outbox) -> core::result::Result<(), demo_engine_control::Error>
 pub const fn demo_engine_control::Engine::watchdog_lease_ns_max(&self) -> u64
@@ -126,6 +127,29 @@ impl core::marker::Unpin for demo_engine_control::Error
 impl core::marker::UnsafeUnpin for demo_engine_control::Error
 impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::Error
 impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::Error
+pub struct demo_engine_control::StartupReport
+impl demo_engine_control::StartupReport
+pub const fn demo_engine_control::StartupReport::active_slots_max(self) -> u32
+pub const fn demo_engine_control::StartupReport::armed_at(self) -> demo_core::time::MonotonicNanos
+pub const fn demo_engine_control::StartupReport::watchdog_lease_ns_max(self) -> u64
+impl core::clone::Clone for demo_engine_control::StartupReport
+pub fn demo_engine_control::StartupReport::clone(&self) -> demo_engine_control::StartupReport
+impl core::cmp::Eq for demo_engine_control::StartupReport
+impl core::cmp::PartialEq for demo_engine_control::StartupReport
+pub fn demo_engine_control::StartupReport::eq(&self, &demo_engine_control::StartupReport) -> bool
+impl core::fmt::Debug for demo_engine_control::StartupReport
+pub fn demo_engine_control::StartupReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for demo_engine_control::StartupReport
+pub fn demo_engine_control::StartupReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for demo_engine_control::StartupReport
+impl core::marker::StructuralPartialEq for demo_engine_control::StartupReport
+impl core::marker::Freeze for demo_engine_control::StartupReport
+impl core::marker::Send for demo_engine_control::StartupReport
+impl core::marker::Sync for demo_engine_control::StartupReport
+impl core::marker::Unpin for demo_engine_control::StartupReport
+impl core::marker::UnsafeUnpin for demo_engine_control::StartupReport
+impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::StartupReport
+impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::StartupReport
 pub struct demo_engine_control::TrackedCommand
 pub demo_engine_control::TrackedCommand::intent: demo_core::policy::Intent
 pub demo_engine_control::TrackedCommand::lifecycle: demo_core::command::LifecycleState

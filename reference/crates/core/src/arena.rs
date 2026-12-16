@@ -50,6 +50,12 @@ impl<T> FixedArena<T> {
         }
     }
 
+    /// Number of pre-allocated slots in this arena, fixed at construction time.
+    #[must_use]
+    pub fn capacity_slots(&self) -> u32 {
+        u32::try_from(self.slots.len()).unwrap_or(u32::MAX)
+    }
+
     /// Number of slots permanently retired after exhausting their generation space.
     #[must_use]
     pub const fn retired_count(&self) -> u32 {
@@ -156,6 +162,12 @@ impl<T> FixedArena<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capacity_reports_preallocated_slots() {
+        let arena = FixedArena::<u8>::with_capacity_exact(3);
+        assert_eq!(arena.capacity_slots(), 3);
+    }
 
     #[test]
     fn stale_handle_never_reaches_reused_slot() {

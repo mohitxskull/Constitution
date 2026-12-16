@@ -1,13 +1,16 @@
 //! [INV-ENG-01..04] Public engine traces for retries, revocation and effect ordering.
 #![cfg(test)]
 
+#[cfg(not(miri))]
 use std::process::Command;
 
 use demo_core::{CommandId, Digest, Intent, Millimeters, MonotonicNanos};
-use demo_engine_control::{Engine, EngineConfig, ErrorKind};
+use demo_engine_control::{Engine, EngineConfig, ErrorKind, OperatingMode};
 use demo_ports::{InboundEvent, OutboundCommand, Outbox};
 
 // Why: dhat's vetted counting allocator proves [MEM-01] without `unsafe impl GlobalAlloc` here.
+// Miri cannot execute the child-process isolation the proof needs, so both are compiled out there.
+#[cfg(not(miri))]
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
@@ -261,6 +264,71 @@ fn overflow_and_clock_regression_fail_closed() {
     assert!(handoff.consume(NOW).is_err());
 }
 
+/// [INV-ENG-05] A fresh engine exposes no startup report before arming.
+#[test]
+fn startup_report_is_absent_before_arming() {
+    let engine = Engine::new(EngineConfig::try_new(2, 10).expect("config"));
+    assert!(engine.startup_report().is_none());
+}
+
+/// [INV-ENG-05] Arming records the exact effective configuration and monotonic time.
+#[test]
+fn startup_report_exposes_exact_config_and_armed_time() {
+    let mut engine = Engine::new(EngineConfig::try_new(2, 10).expect("config"));
+    let armed_at = MonotonicNanos::new(5);
+    engine.arm_nominal(armed_at).expect("arm");
+    let report = engine.startup_report().expect("report after arming");
+    assert_eq!(report.active_slots_max(), 2);
+    assert_eq!(report.watchdog_lease_ns_max(), 10);
+    assert_eq!(report.armed_at(), armed_at);
+    assert_eq!(
+        report.to_string(),
+        "startup report: active_slots_max=2, watchdog_lease_ns_max=10, armed_at_ns=5"
+    );
+}
+
+/// [INV-ENG-05] Repeated arming is rejected and preserves the first startup report.
+#[test]
+fn repeated_arming_preserves_first_startup_report() {
+    let mut engine = Engine::new(EngineConfig::try_new(1, 10).expect("config"));
+    engine
+        .arm_nominal(MonotonicNanos::new(1))
+        .expect("first arm");
+    let first = engine.startup_report().expect("first report");
+    let err = engine
+        .arm_nominal(MonotonicNanos::new(2))
+        .expect_err("second arm must be rejected");
+    assert_eq!(err.kind(), ErrorKind::AuthorityDenied);
+    assert_eq!(engine.startup_report(), Some(first));
+}
+
+/// [INV-ENG-05] A regressing clock is rejected before arming and records no report.
+#[test]
+fn clock_regression_leaves_startup_report_absent() {
+    let mut engine = Engine::new(EngineConfig::try_new(1, 10).expect("config"));
+    let mut output = Outbox::with_capacity_exact(1);
+    engine
+        .step(MonotonicNanos::new(5), InboundEvent::Tick, &mut output)
+        .expect("tick advances observed time");
+    let err = engine
+        .arm_nominal(MonotonicNanos::new(4))
+        .expect_err("regressing arm must be rejected");
+    assert_eq!(err.kind(), ErrorKind::AuthorityDenied);
+    assert!(engine.startup_report().is_none());
+}
+
+/// [INV-ENG-05] A lease deadline overflow is rejected and records no report.
+#[test]
+fn deadline_overflow_leaves_startup_report_absent() {
+    let mut engine = Engine::new(EngineConfig::try_new(1, u64::MAX).expect("config"));
+    let err = engine
+        .arm_nominal(MonotonicNanos::new(1))
+        .expect_err("overflowing deadline must be rejected");
+    assert_eq!(err.kind(), ErrorKind::Domain);
+    assert_eq!(engine.mode(), OperatingMode::SafeHold);
+    assert!(engine.startup_report().is_none());
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Action {
     Step(MonotonicNanos, InboundEvent),
@@ -322,11 +390,13 @@ fn recorded_actions_replay_bit_exact_and_detect_tampering() {
     assert_ne!(altered.last(), recorded.last(), "tampering must diverge");
 }
 
+#[cfg(not(miri))]
 const OUTBOX_CAPACITY: usize = 2;
 
 /// Drive every hot-path branch once: submit, durable confirmation, dispatch handoff, timeout,
 /// ambiguous reconciliation on tick, confirmation, nominal tick, arena exhaustion and outbox
 /// exhaustion.
+#[cfg(not(miri))]
 fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
     let command_id = intent.command_id;
     engine
@@ -381,6 +451,7 @@ fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
 /// dhat's counters are process-global. `cargo nextest` runs one test per process with
 /// `--exact`, and `--test-threads=1` disables libtest's parallel worker pool; otherwise
 /// `engine_step_is_zero_alloc` re-executes itself in an isolated child process.
+#[cfg(not(miri))]
 fn runs_isolated() -> bool {
     let args: Vec<String> = std::env::args().collect();
     let threads_one = args.iter().any(|arg| arg == "--test-threads=1")
@@ -399,6 +470,7 @@ fn runs_isolated() -> bool {
 /// dhat counts allocations process-wide, so measurement runs only when this test is alone:
 /// under `cargo nextest` (one process per test), with `--test-threads=1`, or in a child
 /// process this test re-executes when plain parallel `cargo test` would pollute the counter.
+#[cfg(not(miri))]
 #[test]
 fn engine_step_is_zero_alloc() {
     if !runs_isolated() {

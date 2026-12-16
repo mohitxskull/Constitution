@@ -1,2 +1,131 @@
 pub mod test_support
+pub enum test_support::EmitOutcome
+pub test_support::EmitOutcome::Accepted(test_support::TelemetryRecord)
+pub test_support::EmitOutcome::Coalesced
+pub test_support::EmitOutcome::Coalesced::evicted: test_support::TelemetryRecord
+pub test_support::EmitOutcome::Coalesced::retained: test_support::TelemetryRecord
+pub test_support::EmitOutcome::Halted(test_support::TelemetryRecord)
+pub test_support::EmitOutcome::Rejected(test_support::TelemetryRecord)
+impl core::clone::Clone for test_support::EmitOutcome
+pub fn test_support::EmitOutcome::clone(&self) -> test_support::EmitOutcome
+impl core::cmp::Eq for test_support::EmitOutcome
+impl core::cmp::PartialEq for test_support::EmitOutcome
+pub fn test_support::EmitOutcome::eq(&self, &test_support::EmitOutcome) -> bool
+impl core::fmt::Debug for test_support::EmitOutcome
+pub fn test_support::EmitOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for test_support::EmitOutcome
+impl core::marker::StructuralPartialEq for test_support::EmitOutcome
+impl core::marker::Freeze for test_support::EmitOutcome
+impl core::marker::Send for test_support::EmitOutcome
+impl core::marker::Sync for test_support::EmitOutcome
+impl core::marker::Unpin for test_support::EmitOutcome
+impl core::marker::UnsafeUnpin for test_support::EmitOutcome
+impl core::panic::unwind_safe::RefUnwindSafe for test_support::EmitOutcome
+impl core::panic::unwind_safe::UnwindSafe for test_support::EmitOutcome
+pub enum test_support::OverflowPolicy
+pub test_support::OverflowPolicy::CoalesceLatest
+pub test_support::OverflowPolicy::FailSafeHalt
+pub test_support::OverflowPolicy::RejectAtIngress
+impl core::clone::Clone for test_support::OverflowPolicy
+pub fn test_support::OverflowPolicy::clone(&self) -> test_support::OverflowPolicy
+impl core::cmp::Eq for test_support::OverflowPolicy
+impl core::cmp::PartialEq for test_support::OverflowPolicy
+pub fn test_support::OverflowPolicy::eq(&self, &test_support::OverflowPolicy) -> bool
+impl core::fmt::Debug for test_support::OverflowPolicy
+pub fn test_support::OverflowPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for test_support::OverflowPolicy
+impl core::marker::StructuralPartialEq for test_support::OverflowPolicy
+impl core::marker::Freeze for test_support::OverflowPolicy
+impl core::marker::Send for test_support::OverflowPolicy
+impl core::marker::Sync for test_support::OverflowPolicy
+impl core::marker::Unpin for test_support::OverflowPolicy
+impl core::marker::UnsafeUnpin for test_support::OverflowPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for test_support::OverflowPolicy
+impl core::panic::unwind_safe::UnwindSafe for test_support::OverflowPolicy
+pub enum test_support::Severity
+pub test_support::Severity::Fault
+pub test_support::Severity::Info
+pub test_support::Severity::Warning
+impl core::clone::Clone for test_support::Severity
+pub fn test_support::Severity::clone(&self) -> test_support::Severity
+impl core::cmp::Eq for test_support::Severity
+impl core::cmp::PartialEq for test_support::Severity
+pub fn test_support::Severity::eq(&self, &test_support::Severity) -> bool
+impl core::fmt::Debug for test_support::Severity
+pub fn test_support::Severity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for test_support::Severity
+pub fn test_support::Severity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for test_support::Severity
+impl core::marker::StructuralPartialEq for test_support::Severity
+impl core::marker::Freeze for test_support::Severity
+impl core::marker::Send for test_support::Severity
+impl core::marker::Sync for test_support::Severity
+impl core::marker::Unpin for test_support::Severity
+impl core::marker::UnsafeUnpin for test_support::Severity
+impl core::panic::unwind_safe::RefUnwindSafe for test_support::Severity
+impl core::panic::unwind_safe::UnwindSafe for test_support::Severity
+pub struct test_support::DrainSummary
+impl test_support::DrainSummary
+pub const fn test_support::DrainSummary::drained(&self) -> u64
+pub const fn test_support::DrainSummary::dropped(&self) -> u64
+pub const fn test_support::DrainSummary::halted(&self) -> bool
+impl core::clone::Clone for test_support::DrainSummary
+pub fn test_support::DrainSummary::clone(&self) -> test_support::DrainSummary
+impl core::cmp::Eq for test_support::DrainSummary
+impl core::cmp::PartialEq for test_support::DrainSummary
+pub fn test_support::DrainSummary::eq(&self, &test_support::DrainSummary) -> bool
+impl core::fmt::Debug for test_support::DrainSummary
+pub fn test_support::DrainSummary::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for test_support::DrainSummary
+impl core::marker::StructuralPartialEq for test_support::DrainSummary
+impl core::marker::Freeze for test_support::DrainSummary
+impl core::marker::Send for test_support::DrainSummary
+impl core::marker::Sync for test_support::DrainSummary
+impl core::marker::Unpin for test_support::DrainSummary
+impl core::marker::UnsafeUnpin for test_support::DrainSummary
+impl core::panic::unwind_safe::RefUnwindSafe for test_support::DrainSummary
+impl core::panic::unwind_safe::UnwindSafe for test_support::DrainSummary
+pub struct test_support::TelemetryRecord
+impl test_support::TelemetryRecord
+pub const fn test_support::TelemetryRecord::code(&self) -> u16
+pub const fn test_support::TelemetryRecord::new(test_support::Severity, u16, u64, u64) -> Self
+pub const fn test_support::TelemetryRecord::sequence(&self) -> u64
+pub const fn test_support::TelemetryRecord::severity(&self) -> test_support::Severity
+pub const fn test_support::TelemetryRecord::value(&self) -> u64
+impl core::clone::Clone for test_support::TelemetryRecord
+pub fn test_support::TelemetryRecord::clone(&self) -> test_support::TelemetryRecord
+impl core::cmp::Eq for test_support::TelemetryRecord
+impl core::cmp::PartialEq for test_support::TelemetryRecord
+pub fn test_support::TelemetryRecord::eq(&self, &test_support::TelemetryRecord) -> bool
+impl core::fmt::Debug for test_support::TelemetryRecord
+pub fn test_support::TelemetryRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for test_support::TelemetryRecord
+pub fn test_support::TelemetryRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for test_support::TelemetryRecord
+impl core::marker::StructuralPartialEq for test_support::TelemetryRecord
+impl core::marker::Freeze for test_support::TelemetryRecord
+impl core::marker::Send for test_support::TelemetryRecord
+impl core::marker::Sync for test_support::TelemetryRecord
+impl core::marker::Unpin for test_support::TelemetryRecord
+impl core::marker::UnsafeUnpin for test_support::TelemetryRecord
+impl core::panic::unwind_safe::RefUnwindSafe for test_support::TelemetryRecord
+impl core::panic::unwind_safe::UnwindSafe for test_support::TelemetryRecord
+pub struct test_support::TelemetryRing
+impl test_support::TelemetryRing
+pub fn test_support::TelemetryRing::drain(&self, &mut impl core::fmt::Write) -> core::result::Result<test_support::DrainSummary, core::fmt::Error>
+pub fn test_support::TelemetryRing::dropped(&self) -> u64
+pub fn test_support::TelemetryRing::emit(&self, test_support::Severity, u16, u64) -> test_support::EmitOutcome
+pub fn test_support::TelemetryRing::halted(&self) -> bool
+pub fn test_support::TelemetryRing::new(usize, test_support::OverflowPolicy) -> Self
+pub const fn test_support::TelemetryRing::policy(&self) -> test_support::OverflowPolicy
+impl core::fmt::Debug for test_support::TelemetryRing
+pub fn test_support::TelemetryRing::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl !core::marker::Freeze for test_support::TelemetryRing
+impl core::marker::Send for test_support::TelemetryRing
+impl !core::marker::Sync for test_support::TelemetryRing
+impl core::marker::Unpin for test_support::TelemetryRing
+impl core::marker::UnsafeUnpin for test_support::TelemetryRing
+impl !core::panic::unwind_safe::RefUnwindSafe for test_support::TelemetryRing
+impl core::panic::unwind_safe::UnwindSafe for test_support::TelemetryRing
+pub const test_support::TELEMETRY_CAPACITY_MAX: usize
 pub fn test_support::run_seeded_simulation(u64, u32) -> core::result::Result<alloc::vec::Vec<demo_ports::outbox::OutboundCommand>, demo_engine_control::error::Error>

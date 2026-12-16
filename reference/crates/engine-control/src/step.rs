@@ -10,6 +10,7 @@ use crate::config::EngineConfig;
 use crate::error::{Error, ErrorKind};
 use crate::interlock::OperatingMode;
 use crate::reconcile::queue_tick;
+use crate::startup::{PostInputs, StartupReport};
 use crate::state::{EngineState, TrackedCommand};
 
 /// Concrete synchronous Sans-IO actuation engine (zero generic port parameters).
@@ -20,6 +21,7 @@ pub struct Engine {
     state: EngineState,
     lease: Option<WatchdogLease>,
     last_time: MonotonicNanos,
+    startup: Option<StartupReport>,
 }
 
 impl Engine {
@@ -31,6 +33,7 @@ impl Engine {
             mode: OperatingMode::SafeHold,
             lease: None,
             last_time: MonotonicNanos::new(0),
+            startup: None,
             state: EngineState::with_capacity(config.active_slots_max()),
         }
     }
@@ -40,14 +43,23 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Rejects repeated arming, a regressing clock or deadline overflow.
+    /// Rejects a non-`SafeHold` mode, a regressing clock, zero configuration bounds,
+    /// mismatched arena/index capacities, or deadline overflow. A rejected arm leaves the
+    /// previous [`StartupReport`] unchanged.
     pub fn arm_nominal(&mut self, now: MonotonicNanos) -> Result<(), Error> {
-        if self.mode != OperatingMode::SafeHold || now < self.last_time {
-            return Err(Error::new(ErrorKind::AuthorityDenied, now.as_u64()));
-        }
-        self.lease = Some(WatchdogLease::confirmed(now, self.watchdog_lease_ns_max())?);
+        let outcome = crate::startup::check(PostInputs {
+            mode: self.mode,
+            now,
+            last_time: self.last_time,
+            active_slots_max: self.config.active_slots_max(),
+            watchdog_lease_ns_max: self.config.watchdog_lease_ns_max(),
+            arena_capacity_slots: self.state.arena.capacity_slots(),
+            index_capacity_slots: self.state.by_id.capacity_slots(),
+        })?;
+        self.lease = Some(outcome.lease);
         self.last_time = now;
         self.mode = OperatingMode::Nominal;
+        self.startup = Some(outcome.report);
         Ok(())
     }
 
@@ -61,6 +73,12 @@ impl Engine {
     #[must_use]
     pub const fn mode(&self) -> OperatingMode {
         self.mode
+    }
+
+    /// Redacted effective-configuration record from the last successful arming.
+    #[must_use]
+    pub const fn startup_report(&self) -> Option<StartupReport> {
+        self.startup
     }
 
     /// Inspect configured watchdog lease ceiling in nanoseconds.
@@ -263,5 +281,31 @@ const fn lifecycle_tag(state: LifecycleState) -> u8 {
         LifecycleState::Dispatched => 2,
         LifecycleState::Ambiguous => 3,
         LifecycleState::Completed => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use demo_core::{FixedArena, MonotonicNanos};
+
+    use super::Engine;
+    use crate::config::EngineConfig;
+    use crate::error::ErrorKind;
+    use crate::interlock::OperatingMode;
+    use crate::state::{CommandIndex, EngineState};
+
+    #[test]
+    fn capacity_mismatch_refuses_arming_and_records_no_report() {
+        let mut engine = Engine::new(EngineConfig::try_new(2, 10).expect("config"));
+        engine.state = EngineState {
+            arena: FixedArena::with_capacity_exact(2),
+            by_id: CommandIndex::with_capacity(1),
+        };
+        let err = engine
+            .arm_nominal(MonotonicNanos::new(1))
+            .expect_err("mismatched capacities must be rejected");
+        assert_eq!(err.kind(), ErrorKind::Domain);
+        assert_eq!(engine.mode(), OperatingMode::SafeHold);
+        assert!(engine.startup_report().is_none());
     }
 }

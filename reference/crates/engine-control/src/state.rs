@@ -38,6 +38,12 @@ impl CommandIndex {
         self.entries.len()
     }
 
+    /// Number of pre-reserved index entries, equal to the arena slot capacity.
+    #[must_use]
+    pub fn capacity_slots(&self) -> u32 {
+        u32::try_from(self.entries.capacity()).unwrap_or(u32::MAX)
+    }
+
     /// Whether no command is tracked.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -111,7 +117,9 @@ mod tests {
     fn command_index_preserves_order() {
         let mut index = CommandIndex::with_capacity(2);
         assert!(index.is_empty());
+        assert_eq!(index.capacity_slots(), 2);
         let mut arena = FixedArena::with_capacity_exact(2);
+        assert_eq!(arena.capacity_slots(), 2);
         let later = CommandId::try_new(2).expect("id");
         let earlier = CommandId::try_new(1).expect("id");
         let later_slot = arena.insert(1_u8).expect("slot");

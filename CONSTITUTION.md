@@ -1080,7 +1080,7 @@ unsafe_code = "forbid"                    # Zero unsafe anywhere in workspace; n
 missing_docs = "deny"                     # Every pub item documented directly in source (§16)
 unused_must_use = "deny"
 missing_debug_implementations = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] } # Kani proof harnesses only
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(miri)"] } # proof/Miri harnesses only
 
 [workspace.lints.rustdoc]
 all = { level = "deny", priority = -1 }   # Broken [intra::doc::links] & invalid rustdoc fail build

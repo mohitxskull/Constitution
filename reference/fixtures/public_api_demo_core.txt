@@ -189,6 +189,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for demo_core::Error
 impl core::panic::unwind_safe::UnwindSafe for demo_core::Error
 pub struct demo_core::FixedArena<T>
 impl<T> demo_core::FixedArena<T>
+pub fn demo_core::FixedArena<T>::capacity_slots(&self) -> u32
 pub fn demo_core::FixedArena<T>::get(&self, demo_core::SlotId) -> core::result::Result<&T, demo_core::Error>
 pub fn demo_core::FixedArena<T>::get_mut(&mut self, demo_core::SlotId) -> core::result::Result<&mut T, demo_core::Error>
 pub fn demo_core::FixedArena<T>::insert(&mut self, T) -> core::result::Result<demo_core::SlotId, demo_core::Error>
