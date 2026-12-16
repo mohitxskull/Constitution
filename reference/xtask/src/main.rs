@@ -23,7 +23,9 @@ fn main() -> ExitCode {
         Some("semantic") => assurance::run(&root),
         Some("proofs") => run_proofs(&root),
         Some("mutants") => run_mutants(&root),
-        Some("fuzz") => run_fuzz(&root),
+        Some("fuzz") => run_fuzz(&root, false),
+        Some("fuzz-long") => run_fuzz(&root, true),
+        Some("nightly") => run_nightly(&root),
         Some("public-api") => run_public_api(&root),
         Some("coverage") => run_coverage(&root),
         Some("ci") => run_ci(&root),
@@ -31,7 +33,7 @@ fn main() -> ExitCode {
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|public-api|coverage|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|nightly|ci>`",
         )),
     };
     match result {
@@ -155,7 +157,7 @@ fn fuzz_error(path: &Path, err: &std::io::Error) -> Error {
     )
 }
 
-fn run_fuzz(root: &Path) -> Result<(), Error> {
+fn fuzz_corpus(root: &Path) -> Result<String, Error> {
     let seeds = root.join("fuzz/seeds/decode_frame");
     let corpus = root.join("target/fuzz-corpus/decode_frame");
     std::fs::create_dir_all(&corpus).map_err(|err| fuzz_error(&corpus, &err))?;
@@ -164,12 +166,21 @@ fn run_fuzz(root: &Path) -> Result<(), Error> {
         std::fs::copy(entry.path(), corpus.join(entry.file_name()))
             .map_err(|err| fuzz_error(&corpus, &err))?;
     }
-    let corpus = corpus.to_str().ok_or_else(|| {
+    corpus.to_str().map(str::to_owned).ok_or_else(|| {
         fuzz_error(
             &corpus,
             &std::io::Error::from(std::io::ErrorKind::InvalidData),
         )
-    })?;
+    })
+}
+
+fn run_fuzz(root: &Path, sustained: bool) -> Result<(), Error> {
+    let corpus = fuzz_corpus(root)?;
+    let budget = if sustained {
+        "-max_total_time=120"
+    } else {
+        "-runs=2000"
+    };
     run_command(
         root,
         "cargo",
@@ -178,9 +189,9 @@ fn run_fuzz(root: &Path) -> Result<(), Error> {
             "fuzz",
             "run",
             "decode_frame",
-            corpus,
+            &corpus,
             "--",
-            "-runs=2000",
+            budget,
         ],
     )
 }
@@ -255,9 +266,7 @@ fn run_coverage(root: &Path) -> Result<(), Error> {
     )
 }
 
-fn run_ci(root: &Path) -> Result<(), Error> {
-    run_verify(root)?;
-    assurance::run(root)?;
+fn run_miri(root: &Path) -> Result<(), Error> {
     run_command(
         root,
         "cargo",
@@ -284,10 +293,16 @@ fn run_ci(root: &Path) -> Result<(), Error> {
             "-p",
             "demo-engine-control",
         ],
-    )?;
+    )
+}
+
+fn run_ci(root: &Path) -> Result<(), Error> {
+    run_verify(root)?;
+    assurance::run(root)?;
+    run_miri(root)?;
     run_public_api(root)?;
     run_coverage(root)?;
-    run_fuzz(root)?;
+    run_fuzz(root, false)?;
     run_command(
         root,
         "cargo",
@@ -301,6 +316,31 @@ fn run_ci(root: &Path) -> Result<(), Error> {
         ],
     )?;
     Ok(())
+}
+
+fn run_nightly(root: &Path) -> Result<(), Error> {
+    run_verify(root)?;
+    assurance::run(root)?;
+    run_miri(root)?;
+    run_proofs(root)?;
+    run_public_api(root)?;
+    run_coverage(root)?;
+    run_fuzz(root, true)?;
+    run_command(
+        root,
+        "cargo",
+        &[
+            "hack",
+            "--workspace",
+            "--feature-powerset",
+            "check",
+            "--locked",
+            "--offline",
+            "--all-targets",
+        ],
+    )?;
+    run_command(root, "cargo", &["audit", "--no-fetch"])?;
+    run_mutants(root)
 }
 
 fn run_command(root: &Path, program: &str, args: &[&str]) -> Result<(), Error> {

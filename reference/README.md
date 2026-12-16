@@ -2,8 +2,7 @@
 
 [CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri on `L0`/`L2b` and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
-The demonstration trusts the local composition root to supply the initial lease and sample
-monotonic time. Storage defaults to memory. There is no external watchdog or authenticated renewal.
+The demonstration trusts the local composition root to supply the initial lease and sample monotonic time. Storage defaults to memory. There is no external watchdog or authenticated renewal.
 
 ## Commands
 
@@ -13,10 +12,11 @@ cargo xtask verify   # Pre-commit gate: clippy, rustdoc, doctests, nextest, DST,
 cargo xtask semantic # Dylint controls and domain lint
 cargo xtask proofs   # Kani proofs of L0 bounds, handles, leases and terminals
 cargo xtask mutants  # Mutation-test L0 (nightly lane)
-cargo xtask fuzz     # Seeded wire-decoder fuzz smoke
+cargo xtask fuzz     # Seeded wire-decoder fuzz smoke (fuzz-long is sustained)
 cargo xtask public-api # Compare library surfaces with manifested snapshots
 cargo xtask coverage # Production-crate line-coverage floor (85%)
-cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build of demo-ctl
+cargo xtask nightly  # Sustained fuzz, feature powerset, audit, mutants
+cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build
 ```
 
 Record a session with `--flight-path <new.db>` on `demo-ctl actuator step`; verify it with `demo-replay flight verify --journal-path <new.db>`.
