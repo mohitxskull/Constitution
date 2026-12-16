@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn live_needle_rejects_deprecated_attribute() {
     let err = check_rust_source(
-        Path::new("crates/demo-core/src/sample.rs"),
+        Path::new("crates/core/src/sample.rs"),
         "#[deprecated]\npub fn old() {}\n",
     )
     .expect_err("detector must catch #[deprecated]");
@@ -17,7 +17,7 @@ fn live_needle_rejects_deprecated_attribute() {
 #[test]
 fn live_needle_rejects_silent_let_underscore_discard() {
     let err = check_rust_source(
-        Path::new("crates/demo-core/src/sample.rs"),
+        Path::new("crates/core/src/sample.rs"),
         "fn f() { let _ = fallible(); }\n",
     )
     .expect_err("detector must catch silent Result discard");
@@ -27,7 +27,7 @@ fn live_needle_rejects_silent_let_underscore_discard() {
 #[test]
 fn live_needle_rejects_relaxed_atomic_ordering() {
     let err = check_rust_source(
-        Path::new("crates/demo-engine-control/src/sample.rs"),
+        Path::new("crates/engine-control/src/sample.rs"),
         "fn f(a: &AtomicBool) -> bool { a.load(Ordering::Relaxed) }\n",
     )
     .expect_err("detector must catch Ordering::Relaxed");

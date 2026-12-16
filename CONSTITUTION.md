@@ -136,15 +136,15 @@
 
 ```text
                   ┌───────────────────────────────────────┐
-                  │ L3  bins/<project>-<role>             │  composition roots: CLI/config, arenas,
-                  │     (deployment binaries)             │  pumping events <-> Outbox <-> adapters
+                  │ L3  bins/<role>                       │  composition roots: CLI/config, arenas,
+                  │     (package: <project>-<role>)       │  pumping events <-> Outbox <-> adapters
                   └───────────────────┬───────────────────┘
                            depends    │    depends
                      ┌────────────────┴────────────────┐
                      ▼                                 ▼
   ┌─────────────────────────────────────┐   ┌─────────────────────────────────────┐
-  │ L2a crates/<project>-adapter-*      │   │ L2b crates/<project>-engine-*       │
-  │     external & hardware I/O:        │   │     concrete non-generic Sans-IO:   │
+  │ L2a crates/adapter-*                │   │ L2b crates/engine-*                 │
+  │     (package: <project>-adapter-*)  │   │     (package: <project>-engine-*)   │
   │     wire/DB DTOs, codecs, drivers   │   │     step(now, event, &mut outbox)   │
   └──────────────────┬──────────────────┘   └──────────────────┬──────────────────┘
                      │      STRICT SIBLINGS: neither may       │
@@ -152,15 +152,15 @@
                      └────────────────┬────────────────┬───────┘
                                       ▼                ▼
                   ┌───────────────────────────────────────┐
-                  │ L1  crates/<project>-ports            │  synchronous envelopes, adapter driver
+                  │ L1  crates/ports                      │  synchronous envelopes, adapter driver
                   └───────────────────┬───────────────────┘  contracts, Crypto & Entropy traits
                                       ▼
                   ┌───────────────────────────────────────┐
-                  │ L0  crates/<project>-core             │  #![cfg_attr(not(test), no_std)] (+alloc)
+                  │ L0  crates/core                       │  #![cfg_attr(not(test), no_std)] (+alloc)
                   └───────────────────────────────────────┘  EMPTY [dependencies]: types, math, FSM
 ```
 
-- **[ARCH-01] `[rustc][arch-gate]` `L0 core` compiler lock:** `crates/<project>-core/src/lib.rs`
+- **[ARCH-01] `[rustc][arch-gate]` `L0 core` compiler lock:** `crates/core/src/lib.rs`
   starts with `#![cfg_attr(not(test), no_std)]` (`extern crate alloc;` permitted for ordered
   containers like `BTreeMap` and pre-allocated `Vec`), and its **`[dependencies]` table is
   empty**. `rustc` natively makes `std::fs`, `std::net`, `std::env`, `std::thread`,
@@ -220,25 +220,24 @@ impl Engine {
 ├── deny.toml                        # cargo-deny: licenses, advisories, prod multiple-versions=deny
 ├── CONSTITUTION.md                  # sole normative architectural and code-quality law
 ├── AGENTS.md                        # 3-line auto-binding pointer to CONSTITUTION.md
-├── CLAUDE.md -> AGENTS.md           # symlink for automatic Claude Code enforcement
 ├── README.md                        # <= 50 lines: system identity + cargo xtask commands ONLY
-├── bins/                            # L3 deployment binaries (one crate per operational role)
-│   ├── <project>-controller/        # live hardware / ledger / execution daemon
+├── bins/                            # L3 deployment binaries (prefix-free dirs; pkg: <project>-<role>)
+│   ├── controller/                  # live hardware / ledger / execution daemon
 │   │   ├── src/{main.rs, cli.rs, config.rs, run.rs, output.rs}
 │   │   └── tests/{it.rs, it/<noun>.rs}
-│   ├── <project>-ctl/               # operator CLI (compiled recovery help; zero daemon stack)
+│   ├── ctl/                         # operator CLI (compiled recovery help; zero daemon stack)
 │   │   ├── src/{main.rs, cli.rs, config.rs, run.rs, output.rs}
 │   │   └── tests/{it.rs, it/<noun>.rs}
-│   ├── <project>-replay/            # bit-exact offline flight-recorder replay binary
-│   └── <project>-migrate/           # offline schema/state migration & backup verifier
-├── crates/                          # flat directory of cohesive library crates (ZERO .md files)
-│   ├── <project>-core/              # L0 #![cfg_attr(not(test), no_std)] zero-dep domain model
+│   ├── replay/                      # bit-exact offline flight-recorder replay binary
+│   └── migrate/                     # offline schema/state migration & backup verifier
+├── crates/                          # flat prefix-free library dirs (ZERO .md files)
+│   ├── core/                        # L0 #![cfg_attr(not(test), no_std)] zero-dep (pkg: <project>-core)
 │   │   └── src/{lib.rs, error.rs, id.rs, unit.rs, time.rs, arena.rs, policy.rs, <entity>.rs}
-│   ├── <project>-ports/             # L1 synchronous envelopes, driver, Crypto & Entropy traits
+│   ├── ports/                       # L1 synchronous envelopes, driver, Crypto & Entropy traits
 │   │   └── src/{lib.rs, error.rs, event.rs, outbox.rs, store.rs, bus.rs, crypto.rs, entropy.rs}
-│   ├── <project>-engine-<domain>/   # L2b concrete synchronous Sans-IO kernel
+│   ├── engine-<domain>/             # L2b concrete synchronous Sans-IO kernel
 │   │   └── src/{lib.rs, error.rs, config.rs, state.rs, step.rs, interlock.rs, reconcile.rs}
-│   ├── <project>-adapter-<target>/  # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
+│   ├── adapter-<target>/            # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
 ├── xtask/                           # ZERO-DEP (std-only) workspace gate & automation binary
@@ -255,18 +254,19 @@ impl Engine {
   / `shasum -a 256 -c`, never hand-rolling crypto). `build.rs` is banned in `crates/*`; `bins/*`
   may use a minimal `build.rs` strictly for Git SHA / toolchain metadata with
   `cargo::rerun-if-changed=.git/HEAD`.
-- **[ARCH-07] `[arch-gate]` Mandatory layer skeletons & crate naming:** Every crate matches
-  `<project>-core`, `<project>-ports`, `<project>-engine-<noun>`, `<project>-adapter-<target>`,
-  `test-support`, `xtask`, or `bins/<project>-<role>`. Every fallible crate puts its single
-  error taxonomy in `src/error.rs`; `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or
-  `client.rs`), `error.rs`; `L2b` separates `config.rs`, `state.rs`, `step.rs`, `interlock.rs`,
-  `reconcile.rs`, `error.rs`; `L3` separates `main.rs` (<= 50 SLOC), `cli.rs`, `config.rs`,
-  `run.rs`, `output.rs`.
+- **[ARCH-07] `[arch-gate]` Mandatory layer skeletons & prefix-free folders:** Folder names
+  under `crates/` and `bins/` are prefix-free (`crates/core`, `crates/ports`,
+  `crates/engine-<noun>`, `crates/adapter-<target>`, `crates/test-support`, `bins/<role>`) while
+  `Cargo.toml` `package.name` uses `<project>-<folder>` (preventing `::core` shadowing and
+  binary name collisions). Every fallible crate puts its single error taxonomy in `src/error.rs`;
+  `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or `client.rs`), `error.rs`; `L2b`
+  separates `config.rs`, `state.rs`, `step.rs`, `interlock.rs`, `reconcile.rs`, `error.rs`; `L3`
+  separates `main.rs` (<= 50 SLOC), `cli.rs`, `config.rs`, `run.rs`, `output.rs`.
 - **[ARCH-08] `[arch-gate]` Workspace inheritance & automatic discovery:** Root `Cargo.toml`
   owns `edition = "2024"`, `rust-version`, `version`, `license`, `[workspace.dependencies]`, and
-  `[workspace.lints]`; members inherit via `.workspace = true`. `AGENTS.md` (with `CLAUDE.md`
-  symlinked to it) holds only a 3-line binding pointer to `CONSTITUTION.md`. Root `README.md` is
-  capped at **<= 50 lines** (system identity + `cargo xtask` commands only).
+  `[workspace.lints]`; members inherit via `.workspace = true`. `AGENTS.md` holds only a 3-line
+  binding pointer to `CONSTITUTION.md`. Root `README.md` is capped at **<= 50 lines** (system
+  identity + `cargo xtask` commands only).
 
 ### 1.3 Binaries and feature isolation
 
@@ -317,9 +317,9 @@ impl Engine {
   crate, directory, file, module, trait, type, and variable names. Name every item for its exact
   domain invariant or physical role (`AdmissionGate`, `WatchdogLease`, `CanFrameCodec`).
 - **[NAM-02] `[review]` Ubiquitous glossary & zero ad-hoc abbreviations:** Every domain noun in
-  `crates/<project>-core/src/lib.rs` (`//! # Glossary`) uses **one exact word** across Rust
-  types, SQL columns, wire JSON keys, CLI flags, and metrics. Ad-hoc abbreviations (`cfg`/`conf`,
-  `ctx`, `msg`, `tx`/`txn`, `src`/`dst`, `idx`, `cnt`, `sz`) are forbidden (`config`, `context`,
+  `crates/core/src/lib.rs` (`//! # Glossary`) uses **one exact word** across Rust types, SQL
+  columns, wire JSON keys, CLI flags, and metrics. Ad-hoc abbreviations (`cfg`/`conf`, `ctx`,
+  `msg`, `tx`/`txn`, `src`/`dst`, `idx`, `cnt`, `sz`) are forbidden (`config`, `context`,
   `message`, `transaction`, `source`/`target`, `index`, `count`, `size_bytes`; loop indices
   `i`/`j` in tight slice math are the sole exception).
 - **[NAM-03] `[arch-gate][review]` Singular/plural, symmetry, unit suffixes & top-down order:**
@@ -974,13 +974,13 @@ too-many-arguments-threshold = 5
 
 | Knowledge Artifact | Mandatory In-Source Home | Compiler / Gate Drift Lock |
 | :--- | :--- | :--- |
-| **Ubiquitous Glossary** | `crates/<project>-core/src/lib.rs` `//! # Glossary` | Intra-doc links (`[`WatchdogLease`]`) fail `rustdoc` on rename |
+| **Ubiquitous Glossary** | `crates/core/src/lib.rs` `//! # Glossary` | Intra-doc links (`[`WatchdogLease`]`) fail `rustdoc` on rename |
 | **Threat Model & Trust Boundaries** | Crate-root `//! # Threat Model` (`core`, `engine-*`, `adapter-*`) | Co-located with trust boundary; reviewed with code diffs |
 | **Invariants & `[INV-*]` Traceability** | `//! # Invariants` on `state.rs` / `interlock.rs` / `<entity>.rs` | Intra-doc links + `const { assert! }` + `[INV-*]` cited in tests |
 | **Layer Authority & Resource Budgets** | Crate-root `//! # Resource Budget` headers | `missing_docs = "deny"` + co-located with crate manifest |
-| **Wire Framing & Role Matrix** | `//!` header of `crates/<project>-adapter-*/src/codec.rs` | Directly above `FRAME_BYTES_MAX` and endian codecs |
+| **Wire Framing & Role Matrix** | `//!` header of `crates/adapter-*/src/codec.rs` | Directly above `FRAME_BYTES_MAX` and endian codecs |
 | **Active Design Decisions** | `//! # Design Decisions` on owning module; `# Why:` in `Cargo.toml` | Updated in the exact same diff as code |
-| **Operator Recovery Procedures** | `bins/*-ctl/src/cli.rs` `--help`/`after_help` + `Error` `Display` | Compiled into the production binary; CLI-tested |
+| **Operator Recovery Procedures** | `bins/ctl/src/cli.rs` `--help`/`after_help` + `Error` `Display` | Compiled into the production binary; CLI-tested |
 
 - **[DOC-02] `[rustdoc][review]` Comment craft:** Every `pub` item begins with a ~15-word summary,
   `# Errors`/`# Panics`/`# Invariants`, intra-doc bracket links, and `#[doc(inline)]` on facade

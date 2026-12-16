@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
 members = [
-    "bins/demo-ctl",
-    "crates/demo-adapter-memory",
-    "crates/demo-core",
-    "crates/demo-engine-control",
-    "crates/demo-ports",
+    "bins/ctl",
+    "crates/adapter-memory",
+    "crates/core",
+    "crates/engine-control",
+    "crates/ports",
     "crates/test-support",
     "xtask",
 ]
@@ -18,10 +18,10 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-demo-adapter-memory = { path = "crates/demo-adapter-memory" }
-demo-core = { path = "crates/demo-core" }
-demo-engine-control = { path = "crates/demo-engine-control" }
-demo-ports = { path = "crates/demo-ports" }
+demo-adapter-memory = { path = "crates/adapter-memory" }
+demo-core = { path = "crates/core" }
+demo-engine-control = { path = "crates/engine-control" }
+demo-ports = { path = "crates/ports" }
 test-support = { path = "crates/test-support" }
 
 [workspace.lints.rust]

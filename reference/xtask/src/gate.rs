@@ -10,7 +10,6 @@ const ALLOWED_ROOT_ENTRIES: &[&str] = &[
     ".git",
     ".gitignore",
     "AGENTS.md",
-    "CLAUDE.md",
     "CONSTITUTION.md",
     "Cargo.lock",
     "Cargo.toml",
@@ -283,23 +282,23 @@ pub fn count_executable_sloc(content: &str) -> usize {
 
 /// Verify diamond sibling isolation and `L0`/`xtask` empty `[dependencies]` (`[ARCH-01]`, `[ARCH-04]`).
 pub fn check_dag_and_purity(root: &Path) -> Result<(), String> {
-    check_empty_deps(&root.join("crates/demo-core/Cargo.toml"), "[ARCH-01]")?;
+    check_empty_deps(&root.join("crates/core/Cargo.toml"), "[ARCH-01]")?;
     check_empty_deps(&root.join("xtask/Cargo.toml"), "[ARCH-06]")?;
-    let engine_toml = fs::read_to_string(root.join("crates/demo-engine-control/Cargo.toml"))
+    let engine_toml = fs::read_to_string(root.join("crates/engine-control/Cargo.toml"))
         .map_err(|err| format!("[ARCH-04] read engine Cargo.toml: {err}"))?;
     if engine_toml.contains("adapter-") {
         return Err(String::from(
             "[ARCH-04] L2b engine crate depends on L2a adapter crate; engines and adapters are strict siblings",
         ));
     }
-    let adapter_toml = fs::read_to_string(root.join("crates/demo-adapter-memory/Cargo.toml"))
+    let adapter_toml = fs::read_to_string(root.join("crates/adapter-memory/Cargo.toml"))
         .map_err(|err| format!("[ARCH-04] read adapter Cargo.toml: {err}"))?;
     if adapter_toml.contains("engine-") {
         return Err(String::from(
             "[ARCH-04] L2a adapter crate depends on L2b engine crate; adapters and engines are strict siblings",
         ));
     }
-    let core_lib = fs::read_to_string(root.join("crates/demo-core/src/lib.rs"))
+    let core_lib = fs::read_to_string(root.join("crates/core/src/lib.rs"))
         .map_err(|err| format!("[ARCH-01] read core lib.rs: {err}"))?;
     if !core_lib.contains("#![cfg_attr(not(test), no_std)]") {
         return Err(String::from(
