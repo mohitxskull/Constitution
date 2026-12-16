@@ -159,15 +159,16 @@ fn inventory(content: &str) -> Result<Inventory, Error> {
     };
     for line in content.lines() {
         for fragment in line.split("**[").skip(1) {
-            if let Some(end) = fragment.find(']') {
-                let rule = fragment.get(..end).unwrap_or("").to_owned();
-                if !inventory.defined.insert(rule.clone()) {
-                    return Err(Error::gate(
-                        "CHAR-03",
-                        format!("duplicate rule definition [{rule}]"),
-                        "keep each rule ID defined exactly once ([GOV-06])",
-                    ));
-                }
+            let Some(end) = fragment.find(']') else {
+                continue;
+            };
+            let rule = fragment.get(..end).unwrap_or("").to_owned();
+            if !inventory.defined.insert(rule.clone()) {
+                return Err(Error::gate(
+                    "CHAR-03",
+                    format!("duplicate rule definition [{rule}]"),
+                    "keep each rule ID defined exactly once ([GOV-06])",
+                ));
             }
         }
         if line.starts_with('#') {

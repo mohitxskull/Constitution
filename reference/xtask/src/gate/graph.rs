@@ -55,7 +55,9 @@ pub(super) fn verify(root: &Path, declared: &Graph) -> Result<(), Error> {
             }
             if let Some(target) = members.get(&dep.pkg) {
                 edges.insert(target.clone());
-            } else if local_ids.contains(&dep.pkg) {
+                continue;
+            }
+            if local_ids.contains(&dep.pkg) {
                 return Err(invalid(format!(
                     "local dependency outside workspace: {}",
                     dep.pkg

@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-[CONSTITUTION.md](./CONSTITUTION.md) v3.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v3.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri, public-API and coverage checks, a fuzz smoke run and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
 ## Start adoption
 
@@ -46,4 +46,4 @@ require separate evidence.
 
 - **Plan (`§0.3` / `[CHAR-07]`):** `Read CONSTITUTION.md. Author the compiling .rs specification skeleton (L0 //! # Glossary, //! # Threat Model, //! # Resource Budget, state transition matrices, [INV-*] IDs, documented signatures) passing cargo doc --workspace --no-deps --document-private-items before writing function bodies.`
 - **Converge (`§0.3` / `[CHAR-08]`):** `Bring this repo to Stage 3 compliance with CONSTITUTION.md bottom-up (L0 -> L1 -> L2a || L2b -> L3 + xtask/arch-gate) with §0.4 hazard evidence, a verified §14.2 release and independent §22 approval.`
-- **Audit (`§22`):** `Act as an independent adversarial reviewer against CONSTITUTION.md. Cite every defect as [RULE-ID] path:line — failure mode — required fix and certify all 25 items in §22.`
+- **Audit (`§22`):** `Act as an independent adversarial reviewer against CONSTITUTION.md. Cite every defect as [RULE-ID] path:line — failure mode — required fix and certify every §22 check in scope.`

@@ -2,8 +2,10 @@
 //!
 //! Each rule definition carries its enforcement owners in the first backticked tag
 //! group. The ledger derives evidence status from those owners plus a manually
-//! reviewed demonstration table, and fails on unknown owners, duplicate IDs, or
-//! stale evidence entries.
+//! reviewed demonstration table. Every demonstrated entry must name an existing
+//! workspace-relative file or a lane `xtask` implements; the ledger fails on
+//! unknown owners, duplicate IDs, stale entries, missing proof paths, or
+//! unregistered lanes.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,19 +34,47 @@ pub(crate) const DEMONSTRATED: &[(&str, &str)] = &[
     ("MOD-08", "xtask/src/gate/artifacts.rs"),
     ("MEM-01", "crates/engine-control/tests/it.rs"),
     ("MEM-02", "crates/core/src/arena.rs"),
+    ("MEM-09", "crates/ports/src/outbox.rs"),
     ("MEM-10", "crates/test-support/src/telemetry/tests.rs"),
     ("DOC-03", "xtask/src/gate/traceability.rs"),
     ("BLD-05", "cargo xtask reproducible"),
+    ("BLD-06", "xtask/src/native.rs"),
+    ("SEC-06", "crates/test-support/src/telemetry/tests.rs"),
+    ("DEP-04", "xtask/src/gate/compile_time.rs"),
+    ("NUM-01", "cargo xtask semantic"),
+    ("STOR-06", "crates/adapter-sqlite/src/driver/tests.rs"),
+    ("STOR-07", "crates/adapter-sqlite/src/schema.rs"),
     ("GOV-06", "xtask/src/gate/root.rs"),
+];
+
+/// Lanes `xtask` actually implements, accepted verbatim as demonstrated evidence.
+///
+/// Keep in sync with the subcommand dispatch in `main.rs`; a lane that is only
+/// planned or documented must never appear here.
+pub(crate) const REGISTERED_LANES: &[&str] = &[
+    "cargo xtask arch-gate",
+    "cargo xtask ci",
+    "cargo xtask conformance",
+    "cargo xtask coverage",
+    "cargo xtask fuzz",
+    "cargo xtask fuzz-long",
+    "cargo xtask mutants",
+    "cargo xtask nightly",
+    "cargo xtask proofs",
+    "cargo xtask public-api",
+    "cargo xtask quick",
+    "cargo xtask reproducible",
+    "cargo xtask semantic",
+    "cargo xtask verify",
 ];
 
 /// Reference-evidence status derived for one rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Evidence {
-    /// A named file or lane proves the rule.
+    /// A named proof path exists or a registered lane command runs.
     Demonstrated,
-    /// At least one executable owner enforces the rule.
-    Enforced,
+    /// An owner is named but the reference has no verified proof.
+    Declared,
     /// Semantic judgment is the only owner.
     ReviewOnly,
 }
@@ -54,7 +84,7 @@ impl Evidence {
     const fn label(self) -> &'static str {
         match self {
             Self::Demonstrated => "demonstrated",
-            Self::Enforced => "enforced",
+            Self::Declared => "declared",
             Self::ReviewOnly => "review-only",
         }
     }
@@ -72,7 +102,8 @@ pub(crate) struct Entry {
 /// # Errors
 ///
 /// Returns a `[GOV-07]` diagnostic for a rule without a recognised owner tag, an
-/// unknown owner tag, a duplicate rule ID, or a stale demonstrated-evidence entry.
+/// unknown owner tag, a duplicate rule ID, a stale demonstrated-evidence entry,
+/// a missing proof path, or an unregistered lane.
 pub fn check(root: &Path) -> Result<(), Error> {
     validate(root, DEMONSTRATED).map(|_ledger| ())
 }
@@ -103,14 +134,15 @@ pub fn run(root: &Path) -> Result<(), Error> {
 ///
 /// # Errors
 ///
-/// Returns a `[GOV-07]` diagnostic for a malformed rule line or stale evidence entry.
+/// Returns a `[GOV-07]` diagnostic for a malformed rule line, a stale evidence
+/// entry, a missing proof path, or an unregistered lane.
 pub(crate) fn validate(
     root: &Path,
     demonstrated: &[(&str, &str)],
 ) -> Result<BTreeMap<String, Entry>, Error> {
     let content = read_constitution(root)?;
     let rules = parse(&content)?;
-    check_demonstrated(&rules, demonstrated)?;
+    check_demonstrated(root, &rules, demonstrated)?;
     Ok(ledger(rules, demonstrated))
 }
 
@@ -179,19 +211,36 @@ fn parse_owners(id: &str, group: &str) -> Result<Vec<&'static str>, Error> {
 }
 
 fn check_demonstrated(
+    root: &Path,
     rules: &BTreeMap<String, Vec<&'static str>>,
     demonstrated: &[(&str, &str)],
 ) -> Result<(), Error> {
     for (id, proof) in demonstrated {
         if !rules.contains_key(*id) {
-            return Err(Error::gate(
-                "GOV-07",
-                format!("stale demonstrated entry [{id}] -> `{proof}`: rule is not defined"),
-                "remove the stale entry or restore the rule in CONSTITUTION.md",
-            ));
+            return Err(stale_entry(id, proof));
         }
+        check_proof(root, id, proof)?;
     }
     Ok(())
+}
+
+/// A proof is a registered lane command or an existing regular file under `root`.
+fn check_proof(root: &Path, id: &str, proof: &str) -> Result<(), Error> {
+    if proof.starts_with("cargo ") {
+        return if REGISTERED_LANES.contains(&proof) {
+            Ok(())
+        } else {
+            Err(unregistered_lane(id, proof))
+        };
+    }
+    let relative = Path::new(proof);
+    if relative.is_absolute() {
+        return Err(missing_proof(id, proof));
+    }
+    match fs::metadata(root.join(relative)) {
+        Ok(metadata) if metadata.is_file() => Ok(()),
+        _ => Err(missing_proof(id, proof)),
+    }
 }
 
 fn ledger(
@@ -209,7 +258,7 @@ fn ledger(
             } else if owners.len() == 1 && owners.first() == Some(&"review") {
                 Evidence::ReviewOnly
             } else {
-                Evidence::Enforced
+                Evidence::Declared
             };
             (id, Entry { owners, evidence })
         })
@@ -233,7 +282,7 @@ fn render(ledger: &BTreeMap<String, Entry>) -> String {
 
 fn summary(ledger: &BTreeMap<String, Entry>) -> String {
     let mut parts = Vec::new();
-    for status in ["demonstrated", "enforced", "review-only"] {
+    for status in ["demonstrated", "declared", "review-only"] {
         let count = ledger
             .values()
             .filter(|entry| entry.evidence.label() == status)
@@ -272,6 +321,33 @@ fn duplicate(id: &str) -> Error {
         "GOV-07",
         format!("duplicate conformance rule ID [{id}]"),
         "keep each rule ID defined exactly once ([GOV-06], [GOV-07])",
+    )
+}
+
+fn stale_entry(id: &str, proof: &str) -> Error {
+    Error::gate(
+        "GOV-07",
+        format!("stale demonstrated entry [{id}] -> `{proof}`: rule is not defined"),
+        "remove the stale entry or restore the rule in CONSTITUTION.md",
+    )
+}
+
+fn missing_proof(id: &str, proof: &str) -> Error {
+    Error::gate(
+        "GOV-07",
+        format!(
+            "demonstrated entry [{id}] -> `{proof}`: proof path is not an existing regular file \
+             relative to the workspace root"
+        ),
+        "point the entry at a file under the reference workspace root or remove it",
+    )
+}
+
+fn unregistered_lane(id: &str, proof: &str) -> Error {
+    Error::gate(
+        "GOV-07",
+        format!("demonstrated entry [{id}] -> `{proof}`: lane is not registered"),
+        format!("use one of {}", REGISTERED_LANES.join(", ")),
     )
 }
 
@@ -337,6 +413,28 @@ mod tests {
     }
 
     #[test]
+    fn needle_missing_proof_path_rejected() {
+        let err = ledger_for(
+            "missing_proof",
+            "- **[ABC-01] `[test]` proven\n",
+            &[("ABC-01", "crates/gone/src/lib.rs")],
+        )
+        .expect_err("missing proof path must fail");
+        assert!(err.to_string().contains("proof path"), "{err}");
+    }
+
+    #[test]
+    fn needle_unregistered_lane_rejected() {
+        let err = ledger_for(
+            "unknown_lane",
+            "- **[ABC-01] `[test]` proven\n",
+            &[("ABC-01", "cargo xtask imaginary")],
+        )
+        .expect_err("unregistered lane must fail");
+        assert!(err.to_string().contains("lane is not registered"), "{err}");
+    }
+
+    #[test]
     fn needle_duplicate_rule_id_rejected() {
         let body = "- **[ABC-01] `[test]` one\n- **[ABC-01] `[test]` two\n";
         let err = ledger_for("duplicate", body, &[]).expect_err("duplicate ID must fail");
@@ -348,21 +446,56 @@ mod tests {
     }
 
     #[test]
-    fn valid_rules_derive_owners_and_evidence() {
-        let body = "- **[ABC-01] `[rustc][arch-gate]` enforced\n\
-                    - **[ABC-02] `[review]` reviewed\n\
-                    - **[ABC-03] `[arch-gate][review]` demonstrated\n";
-        let ledger = ledger_for("valid", body, &[("ABC-03", "xtask/src/conformance.rs")])
+    fn review_only_rule_is_review_only() {
+        let ledger = ledger_for("review_only", "- **[ABC-01] `[review]` reviewed\n", &[])
             .expect("valid constitution");
-        let enforced = ledger.get("ABC-01").expect("ABC-01 entry");
-        assert_eq!(enforced.owners, ["rustc", "arch-gate"]);
-        assert_eq!(enforced.evidence, Evidence::Enforced);
+        assert_eq!(
+            ledger.get("ABC-01").map(|entry| entry.evidence),
+            Some(Evidence::ReviewOnly)
+        );
+    }
+
+    #[test]
+    fn arch_gate_only_rule_is_declared() {
+        let ledger = ledger_for("arch_gate", "- **[ABC-01] `[arch-gate]` gated\n", &[])
+            .expect("valid constitution");
+        assert_eq!(
+            ledger.get("ABC-01").map(|entry| entry.evidence),
+            Some(Evidence::Declared)
+        );
+    }
+
+    #[test]
+    fn valid_rules_derive_owners_and_evidence() {
+        let body = "- **[ABC-01] `[rustc][arch-gate]` declared\n\
+                    - **[ABC-02] `[review]` reviewed\n\
+                    - **[ABC-03] `[arch-gate][review]` demonstrated by path\n\
+                    - **[ABC-04] `[test]` demonstrated by lane\n";
+        let dir = fixture("valid", body);
+        fs::create_dir_all(dir.join("proof")).expect("create proof directory");
+        fs::write(dir.join("proof/evidence.rs"), "// proof\n").expect("write proof file");
+        let ledger = validate(
+            &dir,
+            &[
+                ("ABC-03", "proof/evidence.rs"),
+                ("ABC-04", "cargo xtask conformance"),
+            ],
+        )
+        .expect("valid constitution");
+        fs::remove_dir_all(&dir).expect("remove fixture directory");
+        let declared = ledger.get("ABC-01").expect("ABC-01 entry");
+        assert_eq!(declared.owners, ["rustc", "arch-gate"]);
+        assert_eq!(declared.evidence, Evidence::Declared);
         assert_eq!(
             ledger.get("ABC-02").map(|entry| entry.evidence),
             Some(Evidence::ReviewOnly)
         );
         assert_eq!(
             ledger.get("ABC-03").map(|entry| entry.evidence),
+            Some(Evidence::Demonstrated)
+        );
+        assert_eq!(
+            ledger.get("ABC-04").map(|entry| entry.evidence),
             Some(Evidence::Demonstrated)
         );
     }

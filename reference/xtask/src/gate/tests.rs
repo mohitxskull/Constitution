@@ -427,6 +427,93 @@ fn syntax_checks_renamed_imports() {
 }
 
 #[test]
+fn syntax_checks_control_flow_nesting_depth() {
+    let path = Path::new("crates/core/src/a.rs");
+    for accepted in [
+        "fn f() { if a { if b { if c {} } } }",
+        "fn f() { if a {} else if b {} else if c {} }",
+        "fn f() { match x { _ => { for y in z { while w {} } } } }",
+        "fn f() { let g = || { if a { if b { if c {} } } }; }",
+    ] {
+        source::check_rust_source(path, accepted).expect("depth 3 is allowed");
+    }
+    for rejected in [
+        "fn f() { if a { if b { if c { if d {} } } } }",
+        "fn f() { if a {} else if b {} else if c {} else if d {} }",
+        "fn f() { match x { _ => { for y in z { while w { loop {} } } } } }",
+        "fn f() { let g = || { if a { if b { if c { if d {} } } } }; }",
+    ] {
+        let err = source::check_rust_source(path, rejected).expect_err("depth 4 is rejected");
+        assert_eq!(err.rule_id(), "BUD-01", "{rejected}");
+    }
+}
+
+#[test]
+fn syntax_checks_every_environment_accessor() {
+    let crate_path = Path::new("crates/core/src/a.rs");
+    for code in [
+        "fn f() { std::env::var(\"K\"); }",
+        "fn f() { std::env::var_os(\"K\"); }",
+        "fn f() { std::env::vars(); }",
+        "fn f() { std::env::vars_os(); }",
+        "use std::env::var_os;",
+        "use std::{env::{vars, vars_os}};",
+    ] {
+        let err = source::check_rust_source(crate_path, code).expect_err("env outside bins");
+        assert_eq!(err.rule_id(), "MOD-07", "{code}");
+    }
+    let bin_path = Path::new("bins/ctl/src/config.rs");
+    for code in [
+        "fn f() { std::env::var_os(\"K\"); }",
+        "fn f() { std::env::vars_os(); }",
+        "use std::env::{var_os, vars};",
+    ] {
+        source::check_rust_source(bin_path, code).expect("bins parse configuration");
+    }
+}
+
+#[test]
+fn syntax_checks_print_macros_outside_operator_output() {
+    for (path, code) in [
+        (
+            Path::new("crates/core/src/a.rs"),
+            "fn f() { println!(\"x\"); }",
+        ),
+        (
+            Path::new("crates/core/src/a.rs"),
+            "fn f() { eprintln!(\"x\"); }",
+        ),
+        (
+            Path::new("bins/ctl/src/main.rs"),
+            "fn main() { println!(\"x\"); }",
+        ),
+        (
+            Path::new("crates/core/src/a.rs"),
+            "#[cfg(test)] mod tests { #[test] fn t() { println!(\"x\"); } }",
+        ),
+    ] {
+        let err = source::check_rust_source(path, code).expect_err("print macro");
+        assert_eq!(err.rule_id(), "LINT-03", "{code}");
+    }
+    for path in [
+        Path::new("bins/ctl/src/output.rs"),
+        Path::new("bins/replay/src/output.rs"),
+    ] {
+        for code in [
+            "pub fn emit() { println!(\"x\"); }",
+            "pub fn emit_error() { eprintln!(\"x\"); }",
+        ] {
+            source::check_rust_source(path, code).expect("operator output sink");
+        }
+    }
+    source::check_rust_source(
+        Path::new("bins/ctl/build.rs"),
+        "fn main() { println!(\"cargo::rustc-env=BUILD_TARGET={target}\"); }",
+    )
+    .expect("build scripts emit Cargo protocol directives");
+}
+
+#[test]
 fn clippy_resolves_result_methods_without_banning_unrelated_names() {
     use std::io::Write;
     use std::process::{Command, Stdio};

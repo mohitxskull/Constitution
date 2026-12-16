@@ -149,24 +149,27 @@ fn walk(dir: &Path, crate_dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), Er
         let path = entry.map_err(|err| failure(dir, &err))?.path();
         if path.is_dir() {
             walk(&path, crate_dir, found)?;
-        } else if native(&path) {
-            if !declared(&path, crate_dir) {
-                return Err(violation(
-                    &path,
-                    "native artifact outside a declared migrations/, sql/ or resources/ directory",
-                ));
-            }
-            let size = fs::metadata(&path)
-                .map_err(|err| failure(&path, &err))?
-                .len();
-            if size > ARTIFACT_BYTES_MAX {
-                return Err(violation(
-                    &path,
-                    "artifact exceeds its per-file size budget",
-                ));
-            }
-            found.push(normalize(&path));
+            continue;
         }
+        if !native(&path) {
+            continue;
+        }
+        if !declared(&path, crate_dir) {
+            return Err(violation(
+                &path,
+                "native artifact outside a declared migrations/, sql/ or resources/ directory",
+            ));
+        }
+        let size = fs::metadata(&path)
+            .map_err(|err| failure(&path, &err))?
+            .len();
+        if size > ARTIFACT_BYTES_MAX {
+            return Err(violation(
+                &path,
+                "artifact exceeds its per-file size budget",
+            ));
+        }
+        found.push(normalize(&path));
     }
     Ok(())
 }

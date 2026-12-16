@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use cargo_metadata::MetadataCommand;
+
 use crate::error::{Error, ErrorKind};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
@@ -318,6 +320,30 @@ fn reproducible_error(detail: impl Into<String>) -> Error {
     )
 }
 
+/// Derive the Cargo home from resolved registry package paths without reading the environment.
+fn cargo_home(root: &Path) -> Result<PathBuf, Error> {
+    let metadata = MetadataCommand::new()
+        .current_dir(root)
+        .other_options(vec!["--offline".to_owned(), "--locked".to_owned()])
+        .exec()
+        .map_err(|err| reproducible_error(format!("cargo metadata failed: {err}")))?;
+    for package in &metadata.packages {
+        if package.source.is_none() {
+            continue;
+        }
+        let mut prefix = PathBuf::new();
+        for component in package.manifest_path.as_std_path().components() {
+            if component.as_os_str() == "registry" {
+                return Ok(prefix);
+            }
+            prefix.push(component);
+        }
+    }
+    Err(reproducible_error(
+        "cannot derive Cargo home from the resolved registry graph",
+    ))
+}
+
 fn run_reproducible(root: &Path) -> Result<(), Error> {
     let epoch = Command::new("git")
         .current_dir(root)
@@ -329,47 +355,44 @@ fn run_reproducible(root: &Path) -> Result<(), Error> {
     }
     let epoch = String::from_utf8_lossy(&epoch.stdout).trim().to_owned();
     let source = root.to_str().unwrap_or(".");
-    let mut digests = Vec::new();
-    for target in ["target/reproducible-a", "target/reproducible-b"] {
-        let target_dir = root.join(target);
-        let remap_target = format!("--remap-path-prefix={}=/target", target_dir.display());
-        let remap_source = format!("--remap-path-prefix={source}=/constitution");
-        let flags = format!("-C link-arg=-fuse-ld=mold {remap_source} {remap_target}");
-        let status = Command::new("cargo")
-            .current_dir(root)
-            .env("CARGO_NET_OFFLINE", "true")
-            .env("CARGO_INCREMENTAL", "0")
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .env("SOURCE_DATE_EPOCH", &epoch)
-            .env("RUSTFLAGS", flags)
-            .args([
-                "build",
-                "--locked",
-                "--offline",
-                "--release",
-                "-p",
-                "demo-ctl",
-            ])
-            .status()
-            .map_err(|err| reproducible_error(format!("cannot spawn cargo: {err}")))?;
-        if !status.success() {
+    let registry_home = cargo_home(root)?;
+    for package in ["demo-ctl", "demo-replay"] {
+        let mut digests = Vec::new();
+        for target in ["target/reproducible-a", "target/reproducible-b"] {
+            let target_dir = root.join(target);
+            let remap_target = format!("--remap-path-prefix={}=/target", target_dir.display());
+            let remap_source = format!("--remap-path-prefix={source}=/constitution");
+            let remap_registry = format!("--remap-path-prefix={}=/cargo", registry_home.display());
+            let flags =
+                format!("-C link-arg=-fuse-ld=mold {remap_source} {remap_registry} {remap_target}");
+            let status = Command::new("cargo")
+                .current_dir(root)
+                .env("CARGO_NET_OFFLINE", "true")
+                .env("CARGO_INCREMENTAL", "0")
+                .env("CARGO_TARGET_DIR", &target_dir)
+                .env("SOURCE_DATE_EPOCH", &epoch)
+                .env("RUSTFLAGS", flags)
+                .args(["build", "--locked", "--offline", "--release", "-p", package])
+                .status()
+                .map_err(|err| reproducible_error(format!("cannot spawn cargo: {err}")))?;
+            if !status.success() {
+                return Err(reproducible_error(format!(
+                    "release build of {package} in {} failed with {status}",
+                    target_dir.display()
+                )));
+            }
+            let binary = target_dir.join(format!("release/{package}"));
+            let bytes = std::fs::read(&binary)
+                .map_err(|err| reproducible_error(format!("read binary: {err}")))?;
+            digests.push(bytes);
+        }
+        if digests.first() != digests.get(1) {
             return Err(reproducible_error(format!(
-                "release build in {} failed with {status}",
-                target_dir.display()
+                "{package} differs across independent target directories"
             )));
         }
-        let binary = target_dir.join("release/demo-ctl");
-        let bytes = std::fs::read(&binary)
-            .map_err(|err| reproducible_error(format!("read binary: {err}")))?;
-        digests.push(bytes);
     }
-    if digests.first() == digests.get(1) {
-        Ok(())
-    } else {
-        Err(reproducible_error(
-            "release binaries differ across independent target directories",
-        ))
-    }
+    Ok(())
 }
 
 fn run_ci(root: &Path) -> Result<(), Error> {
@@ -401,6 +424,7 @@ fn run_nightly(root: &Path) -> Result<(), Error> {
     run_proofs(root)?;
     run_public_api(root)?;
     run_coverage(root)?;
+    run_reproducible(root)?;
     run_fuzz(root, true)?;
     run_command(
         root,

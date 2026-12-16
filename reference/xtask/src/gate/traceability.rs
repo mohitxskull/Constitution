@@ -105,6 +105,17 @@ impl Collector<'_> {
             }
         }
     }
+
+    fn record_tested(&mut self, attrs: &[Attribute]) {
+        for attr in attrs {
+            let Some(text) = doc_text(attr) else {
+                continue;
+            };
+            for id in identifiers(&text) {
+                self.inventory.tested.insert(id.to_owned());
+            }
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for Collector<'_> {
@@ -118,13 +129,7 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
         if node.attrs.iter().any(is_test_or_proof) {
-            for attr in &node.attrs {
-                if let Some(text) = doc_text(attr) {
-                    for id in identifiers(&text) {
-                        self.inventory.tested.insert(id.to_owned());
-                    }
-                }
-            }
+            self.record_tested(&node.attrs);
         }
         visit::visit_item_fn(self, node);
     }

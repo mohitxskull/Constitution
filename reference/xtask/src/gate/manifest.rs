@@ -189,30 +189,37 @@ pub(super) fn check_dag_and_manifests(root: &Path) -> Result<(), Error> {
                 .file_name()
                 .and_then(|item| item.to_str())
                 .ok_or_else(|| invalid(&path, "invalid member name"))?;
-            if folder == "bins" {
-                check_layer_skeleton(
-                    &path,
-                    &["main.rs", "cli.rs", "config.rs", "run.rs", "output.rs"],
-                )?;
-            } else if name.starts_with("engine-") {
-                check_layer_skeleton(
-                    &path,
-                    &[
-                        "config.rs",
-                        "state.rs",
-                        "step.rs",
-                        "interlock.rs",
-                        "reconcile.rs",
-                        "error.rs",
-                    ],
-                )?;
-            } else if name.starts_with("adapter-") {
-                check_layer_skeleton(&path, &["config.rs", "codec.rs", "driver.rs", "error.rs"])?;
-            }
+            check_member_skeleton(folder, &path, name)?;
             declared.insert(path.clone(), check_edges(&root, &path, &workspace)?);
         }
     }
     super::graph::verify(&root, &declared)
+}
+
+fn check_member_skeleton(folder: &str, path: &Path, name: &str) -> Result<(), Error> {
+    if folder == "bins" {
+        return check_layer_skeleton(
+            path,
+            &["main.rs", "cli.rs", "config.rs", "run.rs", "output.rs"],
+        );
+    }
+    if name.starts_with("engine-") {
+        return check_layer_skeleton(
+            path,
+            &[
+                "config.rs",
+                "state.rs",
+                "step.rs",
+                "interlock.rs",
+                "reconcile.rs",
+                "error.rs",
+            ],
+        );
+    }
+    if name.starts_with("adapter-") {
+        return check_layer_skeleton(path, &["config.rs", "codec.rs", "driver.rs", "error.rs"]);
+    }
+    Ok(())
 }
 
 fn check_layer_skeleton(crate_dir: &Path, required_files: &[&str]) -> Result<(), Error> {

@@ -10,6 +10,18 @@ use syn::{Expr, Item, Meta, Token, UseTree, Visibility};
 
 use crate::error::Error;
 
+/// Maximum nested AST control-flow depth (`[BUD-01]`, `[SAFE-11]`).
+const MAX_CONTROL_FLOW_DEPTH: usize = 3;
+
+/// Environment accessors reserved for `bins/*` configuration (`[MOD-07]`).
+const ENVIRONMENT_ACCESSORS: &[&str] = &["var", "var_os", "vars", "vars_os"];
+
+fn environment_accessor(name: &syn::Ident) -> bool {
+    ENVIRONMENT_ACCESSORS
+        .iter()
+        .any(|accessor| name == accessor)
+}
+
 pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
     let file = syn::parse_file(content).map_err(|err| {
         Error::gate(
@@ -30,6 +42,7 @@ pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
             })
         }),
         binary: path.components().any(|part| part.as_os_str() == "bins"),
+        depth: 0,
         error: None,
     };
     rules.exports(&file.items);
@@ -41,6 +54,8 @@ struct Rules<'a> {
     path: &'a Path,
     domain: bool,
     binary: bool,
+    /// Current `if`/`match`/`for`/`while`/`loop` AST nesting depth (`[BUD-01]`).
+    depth: usize,
     error: Option<Error>,
 }
 
@@ -53,6 +68,29 @@ impl Rules<'_> {
                 fix,
             ));
         }
+    }
+
+    fn enter_control_flow(&mut self, span: Span) {
+        self.depth = self.depth.saturating_add(1);
+        if self.depth > MAX_CONTROL_FLOW_DEPTH {
+            self.reject(
+                span,
+                "BUD-01",
+                "control-flow nesting deeper than 3",
+                "extract a helper function or flatten with guard clauses ([SAFE-11])",
+            );
+        }
+    }
+
+    fn exit_control_flow(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn print_sink_allowed(&self) -> bool {
+        // Build scripts emit Cargo protocol directives (`cargo::rustc-env=...`) on stdout;
+        // `println!` is the only supported API for that channel.
+        self.path.file_name().is_some_and(|name| name == "build.rs")
+            || (self.binary && self.path.ends_with("src/output.rs"))
     }
 
     fn exports(&mut self, items: &[Item]) {
@@ -128,7 +166,7 @@ impl Rules<'_> {
     }
 
     fn import_name(&mut self, prefix: &[String], name: &syn::Ident) {
-        if !self.binary && prefix == ["std", "env"] && name == "var" {
+        if !self.binary && prefix == ["std", "env"] && environment_accessor(name) {
             self.reject(
                 name.span(),
                 "MOD-07",
@@ -177,46 +215,54 @@ impl Rules<'_> {
                 "deprecated attribute",
                 "cut over atomically",
             );
-        } else if path.is_ident("non_exhaustive") {
+            return;
+        }
+        if path.is_ident("non_exhaustive") {
             self.reject(
                 path.span(),
                 "SAFE-09",
                 "open workspace type",
                 "keep domain types closed",
             );
-        } else if path.is_ident("allow") {
+            return;
+        }
+        if path.is_ident("allow") {
             self.reject(
                 path.span(),
                 "LINT-02",
                 "allow attribute",
                 "fix the lint or use a permitted reasoned expectation",
             );
-        } else if let Meta::List(list) = meta
-            && (path.is_ident("cfg_attr") || path.is_ident("expect"))
-        {
-            match list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) {
-                Ok(args) if path.is_ident("cfg_attr") => {
-                    for nested in args.iter().skip(1) {
-                        self.attribute(nested);
-                    }
+            return;
+        }
+        let Meta::List(list) = meta else {
+            return;
+        };
+        if !(path.is_ident("cfg_attr") || path.is_ident("expect")) {
+            return;
+        }
+        match list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) {
+            Ok(args) if path.is_ident("cfg_attr") => {
+                for nested in args.iter().skip(1) {
+                    self.attribute(nested);
                 }
-                Ok(args) => {
-                    if args.iter().any(|arg| arg.path().is_ident("dead_code")) {
-                        self.reject(
-                            path.span(),
-                            "LINT-02",
-                            "dead_code expectation",
-                            "delete unused code",
-                        );
-                    }
-                }
-                Err(err) => self.reject(
-                    err.span(),
-                    "LINT-03",
-                    "unreadable lint attribute",
-                    "use explicit lint names",
-                ),
             }
+            Ok(args) => {
+                if args.iter().any(|arg| arg.path().is_ident("dead_code")) {
+                    self.reject(
+                        path.span(),
+                        "LINT-02",
+                        "dead_code expectation",
+                        "delete unused code",
+                    );
+                }
+            }
+            Err(err) => self.reject(
+                err.span(),
+                "LINT-03",
+                "unreadable lint attribute",
+                "use explicit lint names",
+            ),
         }
     }
 }
@@ -232,6 +278,17 @@ impl<'ast> Visit<'ast> for Rules<'_> {
     }
 
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        let name = node.path.segments.last().map(|segment| &segment.ident);
+        if name.is_some_and(|name| matches!(name.to_string().as_str(), "println" | "eprintln"))
+            && !self.print_sink_allowed()
+        {
+            self.reject(
+                node.path.span(),
+                "LINT-03",
+                "print macro outside an allowed output sink",
+                "route operator output through bins/<role>/src/output.rs; build scripts keep Cargo directives",
+            );
+        }
         // Expression lists cover assertions and formatting calls. Other macro grammars
         // require expansion-aware verification, not a guess from their source text.
         if let Ok(args) = node.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) {
@@ -291,6 +348,7 @@ impl<'ast> Visit<'ast> for Rules<'_> {
     }
 
     fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
+        self.enter_control_flow(node.if_token.span);
         if let Expr::MethodCall(call) = node.cond.as_ref()
             && call.method == "is_err"
             && node.then_branch.stmts.is_empty()
@@ -303,6 +361,37 @@ impl<'ast> Visit<'ast> for Rules<'_> {
             );
         }
         visit::visit_expr_if(self, node);
+        self.exit_control_flow();
+    }
+
+    fn visit_expr_match(&mut self, node: &'ast syn::ExprMatch) {
+        self.enter_control_flow(node.match_token.span);
+        visit::visit_expr_match(self, node);
+        self.exit_control_flow();
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &'ast syn::ExprForLoop) {
+        self.enter_control_flow(node.for_token.span);
+        visit::visit_expr_for_loop(self, node);
+        self.exit_control_flow();
+    }
+
+    fn visit_expr_while(&mut self, node: &'ast syn::ExprWhile) {
+        self.enter_control_flow(node.while_token.span);
+        visit::visit_expr_while(self, node);
+        self.exit_control_flow();
+    }
+
+    fn visit_expr_loop(&mut self, node: &'ast syn::ExprLoop) {
+        self.enter_control_flow(node.loop_token.span);
+        visit::visit_expr_loop(self, node);
+        self.exit_control_flow();
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        let depth = core::mem::replace(&mut self.depth, 0);
+        visit::visit_item_fn(self, node);
+        self.depth = depth;
     }
 
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
@@ -345,8 +434,14 @@ impl<'ast> Visit<'ast> for Rules<'_> {
             .iter()
             .map(|part| part.ident.to_string())
             .collect();
+        let environment = names.get(..3).is_some_and(|prefix| {
+            matches!(prefix, [std, env, accessor]
+                if std == "std"
+                    && env == "env"
+                    && matches!(accessor.as_str(), "var" | "var_os" | "vars" | "vars_os"))
+        });
         let mut parts = names.iter().map(String::as_str);
-        if !self.binary && parts.clone().take(3).eq(["std", "env", "var"]) {
+        if !self.binary && environment {
             self.reject(
                 path.span(),
                 "MOD-07",

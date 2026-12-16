@@ -111,6 +111,14 @@ fn interrupted_writer(point: &str) {
     wait_for_kill();
 }
 
+/// Read the injected cut point passed after `--` by the parent crash test.
+#[cfg(unix)]
+fn crash_point() -> Option<String> {
+    let mut args = std::env::args().skip_while(|arg| arg != "--");
+    args.next()?;
+    args.next()
+}
+
 #[cfg(unix)]
 fn interrupt(dir: &Path, point: &str) {
     use std::io::{BufRead, BufReader};
@@ -120,11 +128,12 @@ fn interrupt(dir: &Path, point: &str) {
 
     let mut child = Command::new(std::env::current_exe().expect("test executable"))
         .current_dir(dir)
-        .env("DEMO_SQL_CRASH_POINT", point)
         .args([
             "--exact",
             "driver::tests::journal_crash_matrix_recovers_committed_prefix",
             "--nocapture",
+            "--",
+            point,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -150,13 +159,9 @@ fn interrupt(dir: &Path, point: &str) {
 
 #[cfg(unix)]
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test-only crash injection seam; production config is read in bins/*/src/config.rs"
-)]
 fn journal_crash_matrix_recovers_committed_prefix() {
-    if let Some(point) = std::env::var_os("DEMO_SQL_CRASH_POINT") {
-        interrupted_writer(point.to_str().expect("cut point"));
+    if let Some(point) = crash_point() {
+        interrupted_writer(&point);
         return;
     }
     for (point, expected) in [

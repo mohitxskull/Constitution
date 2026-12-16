@@ -690,8 +690,9 @@ impl core::error::Error for Error {}
   external codes into `Auth | RateLimit | Transient | Permanent | Ambiguous` (unknown codes and
   undecodable `2xx`/ACKs classify as `Ambiguous`, never `Rejected`). Mutating commands never
   blindly retry on timeout or `Ambiguous`.
-- **[ERR-03] `[clippy][arch-gate]` Unconditional ban on silent `Result` discards:** `let _ =`, `.ok()`,
-  and `.unwrap_or_default()` on `Result` are forbidden everywhere. Check wildcard bindings
+- **[ERR-03] `[clippy][arch-gate]` Unconditional ban on silent `Result` discards:** `let _ =`,
+  `.ok()`, `.err()`, `.unwrap_or_default()`, and an empty `if <expr>.is_err() {}` block are
+  forbidden everywhere. Check wildcard bindings
   structurally and enforce both methods by resolved identity in Clippy. A matching method
   name on an unrelated type is insufficient evidence of a discard. Intentionally lossy paths call
   an explicit named handler (`telemetry::emit_counting_drops(...)`) that matches every variant
@@ -1181,22 +1182,22 @@ disallowed-methods = [
      and `engine-*`, and zero `#[non_exhaustive]` on internal workspace enums.
   3. *Rust syntax without type resolution:* zero `HashMap`/`HashSet` imports or paths in
      `L0`/`L2b`; zero wall-clock calls in `L0`/`L2b`; zero `prelude` modules or glob re-exports;
-     zero unbenchmarked `#[inline]`; zero §2.3 weasel words; all §3 executable-SLOC and directory
-     ceilings;
+     zero §2.3 weasel words; all §3 executable-SLOC and directory ceilings;
      zero `if <expr>.is_err() {}` silent discards; and native artifacts inventoried by declared
      directory, canonical extension, and `include_str!`/`include_bytes!` loading path resolved
      crate-relative through the AST.
   4. *Forbidden constructs:* zero `#[deprecated]`, `unbounded_channel`, `Arc<Mutex<_>>` in
      `core`/`engines`, control-flow `Ordering::Relaxed`, `sh -c`, `std::env::var*` outside
      `bins/*`, `.proptest-regressions`, and `println!`/`eprintln!` outside
-     `bins/*/src/output.rs` (the path-specific complement to Clippy's global
-     `print_stdout`/`print_stderr`).
+     `bins/*/src/output.rs` and Cargo protocol directives in `build.rs` (the path-specific
+     complement to Clippy's global `print_stdout`/`print_stderr`).
   5. *Delegated owners (no duplicate detector):* `unsafe_code`, `#[allow]`, `println!`/
      `eprintln!` and the `.ok()`/`.unwrap_or_default()` discards fail under the [LINT-01]
      `rustc`/Clippy configuration; `std::env::var*` and wall-clock methods also fail under
      `disallowed_methods`; recursion, leaked third-party types and the [NUM-01] operator set are
      proven by the Dylint late pass, `cargo-public-api` and §22 review; hazard/invariant
-     traceability is checked by [DOC-03].
+     traceability is checked by [DOC-03]; cross-crate `#[inline]` benchmark justification is
+     certified under [SAFE-12] review.
   6. **Live-needle self-tests:** every `arch-gate` detector is verified by a unit test feeding a
      synthetic violation fixture to prove it still fires after refactors.
   7. **Rust syntax checks:** Parse every governed Rust file, including the gate and its tests.
@@ -1452,10 +1453,12 @@ disallowed-methods = [
   duplicate ID. The pinned gate version and checker output are recorded with the amendment.
 - **[GOV-07] `[arch-gate][review]` Conformance ledger:** Every rule declares its enforcement owner
   in its tag list. `xtask conformance` prints a ledger mapping each rule to its owners and
-  reference-evidence status (`demonstrated`, `enforced`, `review-only`), with every
-  `demonstrated` entry naming the file or lane that proves it. `arch-gate` fails on a rule
-  without a recognised owner tag, a duplicate rule ID, or a stale evidence entry. Unknown rules
-  are never silently ignored.
+  reference-evidence status: `demonstrated` (a named proof path exists on disk or a registered
+  lane command runs), `declared` (an owner is named but the reference has no verified proof), or
+  `review-only`. The ledger is a burn-down list: `declared` is never reported as proof.
+  `arch-gate` fails on a rule without a recognised owner tag, a duplicate rule ID, a stale
+  evidence entry, or a demonstrated entry whose proof path does not exist. Unknown rules are
+  never silently ignored.
 
 ---
 
