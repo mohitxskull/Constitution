@@ -11,6 +11,9 @@ use std::process::{Command, Stdio};
 
 use crate::error::{Error, ErrorKind};
 
+/// Oldest `sqlite3` CLI accepted by the verify lane (`[BLD-06]`); `STRICT` tables need 3.37.
+const SQLITE_MIN_VERSION: (u64, u64, u64) = (3, 37, 0);
+
 fn failure(path: &Path, detail: impl Into<String>) -> Error {
     Error::gate(
         "MOD-08",
@@ -29,6 +32,7 @@ pub fn run(root: &Path) -> Result<(), Error> {
     if !library_root.exists() {
         return Ok(());
     }
+    check_sqlite_version()?;
     for entry in
         fs::read_dir(&library_root).map_err(|err| failure(&library_root, err.to_string()))?
     {
@@ -68,6 +72,53 @@ pub fn run(root: &Path) -> Result<(), Error> {
             }
             prepare_sql(&crate_dir, &migrations, &statements)?;
         }
+    }
+    Ok(())
+}
+
+fn check_sqlite_version() -> Result<(), Error> {
+    let output = Command::new("sqlite3")
+        .arg("--version")
+        .output()
+        .map_err(|err| {
+            Error::new(
+                ErrorKind::CommandFailed,
+                "BLD-06",
+                format!("cannot run sqlite3 --version: {err}"),
+                "provision the pinned sqlite3 CLI",
+            )
+        })?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let raw = text.split_whitespace().next().unwrap_or("");
+    let parsed = raw
+        .split('.')
+        .take(3)
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>();
+    let Ok(parts) = parsed else {
+        return Err(Error::new(
+            ErrorKind::CommandFailed,
+            "BLD-06",
+            format!("unreadable sqlite3 version `{raw}`"),
+            "use an official sqlite3 release",
+        ));
+    };
+    let (Some(&major), Some(&minor), Some(&patch)) = (parts.first(), parts.get(1), parts.get(2))
+    else {
+        return Err(Error::new(
+            ErrorKind::CommandFailed,
+            "BLD-06",
+            format!("unreadable sqlite3 version `{raw}`"),
+            "use an official sqlite3 release",
+        ));
+    };
+    if (major, minor, patch) < SQLITE_MIN_VERSION {
+        return Err(Error::new(
+            ErrorKind::CommandFailed,
+            "BLD-06",
+            format!("sqlite3 {raw} is older than the declared minimum"),
+            "upgrade sqlite3 before verifying SQL artifacts",
+        ));
     }
     Ok(())
 }

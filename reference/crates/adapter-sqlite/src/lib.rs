@@ -13,7 +13,8 @@
 //! # Resource Budget
 //!
 //! Indexed point queries, one immediate transaction per write, bounded lock waits.
-//! The operator owns disk capacity and retention.
+//! Native artifacts are capped at 1 MiB per file and 4 MiB per directory, with digests in
+//! `sql/MANIFEST.sha256`. The operator owns disk capacity and retention.
 //!
 //! # Design Decisions
 //!

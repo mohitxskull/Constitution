@@ -7,6 +7,7 @@ const ALLOWED_ROOT_ENTRIES: &[&str] = &[
     ".git",
     ".gitignore",
     "AGENTS.md",
+    "CHANGELOG.md",
     "CONSTITUTION.md",
     "Cargo.lock",
     "Cargo.toml",
@@ -136,26 +137,94 @@ pub fn check_constitution_integrity(root: &Path) -> Result<(), Error> {
             "copy CONSTITUTION.md to repository root",
         )
     })?;
-    let mut defined = std::collections::BTreeSet::new();
-    let mut sections = std::collections::BTreeSet::new();
+    let inventory = inventory(&content)?;
+    check_toc(&content, &inventory)?;
+    check_rule_references(&content, &inventory.defined)?;
+    check_section_references(&content, &inventory.sections)
+}
+
+struct Inventory {
+    defined: std::collections::BTreeSet<String>,
+    sections: std::collections::BTreeSet<String>,
+    anchors: std::collections::BTreeSet<String>,
+    toc: Vec<String>,
+}
+
+fn inventory(content: &str) -> Result<Inventory, Error> {
+    let mut inventory = Inventory {
+        defined: std::collections::BTreeSet::new(),
+        sections: std::collections::BTreeSet::new(),
+        anchors: std::collections::BTreeSet::new(),
+        toc: Vec::new(),
+    };
     for line in content.lines() {
         for fragment in line.split("**[").skip(1) {
             if let Some(end) = fragment.find(']') {
-                defined.insert(fragment.get(..end).unwrap_or("").to_owned());
+                let rule = fragment.get(..end).unwrap_or("").to_owned();
+                if !inventory.defined.insert(rule.clone()) {
+                    return Err(Error::gate(
+                        "CHAR-03",
+                        format!("duplicate rule definition [{rule}]"),
+                        "keep each rule ID defined exactly once ([GOV-06])",
+                    ));
+                }
             }
         }
         if line.starts_with('#') {
-            let token = line
-                .trim_start_matches('#')
+            let heading = line.trim_start_matches('#').trim();
+            let token = heading
                 .split_whitespace()
                 .next()
                 .unwrap_or("")
                 .trim_end_matches('.');
             if !token.is_empty() && token.chars().all(|ch| ch.is_ascii_digit() || ch == '.') {
-                sections.insert(token.to_owned());
+                inventory.sections.insert(token.to_owned());
             }
+            inventory.anchors.insert(anchor(heading));
+        } else if line.starts_with("- [")
+            && let Some(start) = line.find("](#")
+        {
+            let rest = line.get(start.saturating_add(3)..).unwrap_or("");
+            inventory
+                .toc
+                .push(rest.split(')').next().unwrap_or("").to_owned());
         }
     }
+    Ok(inventory)
+}
+
+fn check_toc(content: &str, inventory: &Inventory) -> Result<(), Error> {
+    for target in &inventory.toc {
+        if !inventory.anchors.contains(target) {
+            return Err(Error::gate(
+                "CHAR-03",
+                format!("table-of-contents anchor `#{target}` has no heading"),
+                "fix the anchor or heading ([GOV-06])",
+            ));
+        }
+    }
+    if inventory.toc.is_empty() {
+        return Ok(());
+    }
+    for line in content.lines() {
+        if let Some(heading) = line.strip_prefix("## ")
+            && heading.trim() != "Table of Contents"
+            && !inventory.toc.contains(&anchor(heading))
+        {
+            return Err(Error::gate(
+                "CHAR-03",
+                format!("heading `{heading}` is missing from the table of contents"),
+                "add the section link ([GOV-06])",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_rule_references(
+    content: &str,
+    defined: &std::collections::BTreeSet<String>,
+) -> Result<(), Error> {
     for word in content.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')) {
         if let Some((prefix, number)) = word.rsplit_once('-')
             && prefix.len() >= 2
@@ -175,6 +244,13 @@ pub fn check_constitution_integrity(root: &Path) -> Result<(), Error> {
             ));
         }
     }
+    Ok(())
+}
+
+fn check_section_references(
+    content: &str,
+    sections: &std::collections::BTreeSet<String>,
+) -> Result<(), Error> {
     for fragment in content.split('§').skip(1) {
         let reference: String = fragment
             .chars()
@@ -190,4 +266,20 @@ pub fn check_constitution_integrity(root: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// GitHub-style heading anchor: lowercase, punctuation dropped, spaces and hyphens kept.
+fn anchor(heading: &str) -> String {
+    let mut anchor = String::new();
+    for ch in heading.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            anchor.push(ch);
+        } else if (ch == ' ' || ch == '-') && !anchor.ends_with('-') {
+            anchor.push('-');
+        }
+    }
+    while anchor.contains("--") {
+        anchor = anchor.replace("--", "-");
+    }
+    anchor.trim_matches('-').to_owned()
 }

@@ -134,6 +134,15 @@ fn needle_missing_manifest_description_rejected() {
     fs::remove_dir_all(&dir).expect("cleanup");
 }
 
+fn write_manifest(directory: &Path) {
+    let output = std::process::Command::new("sha256sum")
+        .arg("config.json")
+        .current_dir(directory)
+        .output()
+        .expect("digest artifact");
+    fs::write(directory.join("MANIFEST.sha256"), output.stdout).expect("write manifest");
+}
+
 fn temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "constitution_gate_test_{label}_{}",
@@ -529,6 +538,32 @@ fn needle_dangling_constitution_reference_rejected() {
 }
 
 #[test]
+fn needle_duplicate_constitution_rule_and_broken_anchor_rejected() {
+    let dir = temp_dir("constitution_self_check");
+    fs::write(
+        dir.join("CONSTITUTION.md"),
+        "**[ABC-01]** one\n\n**[ABC-01]** two\n",
+    )
+    .expect("write constitution");
+    let err = root::check_constitution_integrity(&dir).expect_err("duplicate rule");
+    assert_eq!(err.rule_id(), "CHAR-03");
+    fs::write(
+        dir.join("CONSTITUTION.md"),
+        "- [Scope](#1-scope)\n- [Missing](#2-missing)\n\n## 1. Scope\n",
+    )
+    .expect("write constitution");
+    let err = root::check_constitution_integrity(&dir).expect_err("dangling anchor");
+    assert_eq!(err.rule_id(), "CHAR-03");
+    fs::write(
+        dir.join("CONSTITUTION.md"),
+        "- [Scope](#1-scope)\n\n## 1. Scope\n",
+    )
+    .expect("write constitution");
+    root::check_constitution_integrity(&dir).expect("resolved anchor");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
 fn needle_unloaded_or_misplaced_native_artifact_rejected() {
     let dir = temp_dir("native_artifact");
     let member = dir.join("crates/demo");
@@ -560,7 +595,12 @@ fn needle_unloaded_or_misplaced_native_artifact_rejected() {
          const CONFIG: &str = include_str!(\"../resources/config.json\");",
     )
     .expect("lib");
+    assert!(artifacts::check_native_artifacts(&dir).is_err());
+    write_manifest(&member.join("resources"));
     artifacts::check_native_artifacts(&dir).expect("loaded resources");
+    fs::write(member.join("resources/config.json"), "{\"changed\":true}").expect("mutate");
+    assert!(artifacts::check_native_artifacts(&dir).is_err());
+    fs::write(member.join("resources/config.json"), "{}").expect("restore");
     fs::write(member.join("migrations/0002_config.json"), "{}").expect("wrong extension");
     assert!(artifacts::check_native_artifacts(&dir).is_err());
     fs::remove_dir_all(dir).expect("cleanup");
