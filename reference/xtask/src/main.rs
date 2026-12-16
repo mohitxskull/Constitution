@@ -1,5 +1,6 @@
-//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.8.
+//! Workspace gate runner enforcing `CONSTITUTION.md` v1.9.
 
+mod assurance;
 mod error;
 mod gate;
 
@@ -10,7 +11,7 @@ use std::process::{Command, ExitCode};
 use crate::error::{Error, ErrorKind};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "1.8";
+pub const CONSTITUTION_VERSION: &str = "1.9";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
@@ -19,12 +20,13 @@ fn main() -> ExitCode {
         Some("arch-gate") => gate::run_all(&root, CONSTITUTION_VERSION),
         Some("quick") => run_quick(&root),
         Some("verify") => run_verify(&root),
+        Some("semantic") => assurance::run(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|ci>`",
         )),
     };
     match result {
@@ -132,6 +134,7 @@ fn run_verify(root: &Path) -> Result<(), Error> {
 
 fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
+    assurance::run(root)?;
     run_command(
         root,
         "cargo",

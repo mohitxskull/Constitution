@@ -2,6 +2,18 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v1.9
+- Added [LINT-05] and moved Result method checks to Clippy. Added an isolated Dylint arithmetic pass and positive and negative compiler controls to reference CI.
+- Replaced text line counting with Tokei file reports, crate totals and span-bounded inline test counts. Split the gate coordinator to meet the parent module limit.
+- Added tooling-only `syn` and `proc-macro2` for Rust syntax checks and source locations. Removed detector and test file exemptions.
+- Scoped Unicode-3.0 license admission to unicode-ident 1.0.27, pulled in by tooling.
+- Added `cargo_metadata` to the tooling allowlist for locked workspace graph checks. Defined depth as four crates including endpoints and required production reachability.
+- Allowed the `toml` parser in isolated `xtask` tooling. Replaced dependency name heuristics with structural manifest checks, including workspace aliases and target tables.
+- Hardened fixture inventory checks against missing, duplicate, malformed and linked entries.
+- Added operating baselines, hazard traceability, release evidence and recovery rehearsals.
+- Distinguished build-up reviews, production merges and deployment approval in §22.
+- Updated the reference pin and documented the limits of the demonstration gates.
+
 ## v1.8
 - **Constitution hardening:** upgraded `[LINT-01]` `clippy.toml` with compiler-enforced `disallowed-types` (`HashMap`, `HashSet`) and `disallowed-methods` (`SystemTime::now`, `Instant::now`, `thread::sleep`, `process::exit`, `env::var`); clarified `[SEC-03]` so `L0` holds opaque key handles (`HsmKeyId`) while volatile-zeroizing secret wrappers (`zeroize`) live in `L2a`/`L3` (eliminating LLVM DSE hazards); standardized `completions generate <shell>` under `<bin> <noun> <verb>` in `[CLI-01]`; fixed remaining prefixed `bins/<project>-*` path leftovers.
 - **Reference workspace fixes:** replaced dead-store-eliminated `SecretKey` in `L0` with `HsmKeyId` (`L0`) + `zeroize`-backed `SecretKey` (`L2a`); removed wildcard `_ =>` from `L0` `transition()`; enforced `0600` Unix permission checks on `--confirm-token-file`; added `"remediation"` and parse-error JSON formatting to `bins/ctl`; added `bins/ctl/build.rs` for full `--version` metadata (`[CLI-05]`) and `completions generate <shell>`; added `//! # Design Decisions` to library crates; purged remaining abbreviations (`cfg`, `msg`, `step_val`) and `.unwrap_or` on `TryFrom`.

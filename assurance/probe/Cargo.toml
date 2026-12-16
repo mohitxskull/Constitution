@@ -1,0 +1,12 @@
+[package]
+name = "arithmetic-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Positive and negative compiler controls for NUM-01"
+readme = false
+
+[features]
+violation = []
+
+[workspace]

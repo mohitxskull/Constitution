@@ -73,7 +73,8 @@ fn needle_readme_over_50_lines_rejected() {
 fn needle_untracked_fixture_file_rejected() {
     let dir = temp_dir("untracked_fixture");
     fs::create_dir_all(dir.join("fixtures")).expect("create fixtures");
-    fs::write(dir.join("fixtures/MANIFEST.sha256"), "").expect("write manifest");
+    fs::write(dir.join("fixtures/empty.bin"), []).expect("write vector");
+    fs::write(dir.join("fixtures/MANIFEST.sha256"), EMPTY_VECTOR).expect("write manifest");
     fs::write(dir.join("fixtures/rogue.bin"), b"rogue").expect("write rogue");
     let err = check_fixtures_manifest(&dir).expect_err("untracked fixture must fail");
     assert_eq!(err.rule_id(), "MOD-07");
@@ -102,17 +103,11 @@ fn needle_duplicate_public_path_rejected() {
 fn needle_silent_result_discards_and_non_exhaustive_rejected() {
     for (snippet, expected_rule) in [
         ("fn f() { let _ = Ok::<(), ()>(()); }\n", "ERR-03"),
-        ("fn f() { let x = Ok::<u32, ()>(1).ok(); }\n", "ERR-03"),
-        (
-            "fn f() { let x = Ok::<u32, ()>(1).unwrap_or_default(); }\n",
-            "ERR-03",
-        ),
         ("#[non_exhaustive]\npub enum State { A }\n", "SAFE-09"),
         (
             "#[expect(dead_code, reason = \"x\")]\nfn dead() {}\n",
             "LINT-02",
         ),
-        ("impl core::ops::Add for Qty {}\n", "NUM-01"),
     ] {
         let err = source::check_rust_source(Path::new("crates/core/src/a.rs"), snippet)
             .expect_err("forbidden construct must fail");
@@ -135,12 +130,6 @@ fn needle_missing_manifest_description_rejected() {
     fs::remove_dir_all(&dir).expect("cleanup");
 }
 
-#[test]
-fn sloc_counter_ignores_doc_comments_and_blank_lines() {
-    let sample = "//! doc\n/// item\n\npub fn a() -> u32 {\n    1\n}\n";
-    assert_eq!(source::count_executable_sloc(sample), 3);
-}
-
 fn temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "constitution_gate_test_{label}_{}",
@@ -149,4 +138,369 @@ fn temp_dir(label: &str) -> std::path::PathBuf {
     let _existed = fs::remove_dir_all(&dir).is_ok();
     fs::create_dir_all(&dir).expect("create temp test dir");
     dir
+}
+
+const EMPTY_VECTOR: &str =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty.bin\n";
+
+#[test]
+fn fixture_inventory_requires_exact_matching_regular_files() {
+    let root = temp_dir("inventory");
+    let fixtures = root.join("fixtures");
+    let manifest = fixtures.join("MANIFEST.sha256");
+    fs::create_dir(&fixtures).expect("fixtures");
+    fs::write(fixtures.join("empty.bin"), []).expect("vector");
+    fs::write(&manifest, EMPTY_VECTOR).expect("manifest");
+    check_fixtures_manifest(&root).expect("known digest");
+    for extra in [
+        EMPTY_VECTOR,
+        "junk\n",
+        "\n",
+        &EMPTY_VECTOR.replace("empty.bin", "../other.bin"),
+        &EMPTY_VECTOR.replace("empty.bin", "absent.bin"),
+    ] {
+        fs::write(&manifest, format!("{EMPTY_VECTOR}{extra}")).expect("manifest");
+        let error = check_fixtures_manifest(&root).expect_err("invalid inventory");
+        assert_eq!(error.rule_id(), "MOD-07");
+    }
+    fs::write(&manifest, EMPTY_VECTOR).expect("manifest");
+    fs::write(fixtures.join("empty.bin"), [1]).expect("alter vector");
+    assert!(check_fixtures_manifest(&root).is_err());
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn fixture_directory_missing_rejected() {
+    let root = temp_dir("missing_vectors");
+    let error = check_fixtures_manifest(&root).expect_err("missing fixtures");
+    assert_eq!(error.rule_id(), "MOD-07");
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[cfg(unix)]
+#[test]
+fn fixture_symlink_rejected_even_with_matching_digest() {
+    let root = temp_dir("linked_vector");
+    let fixtures = root.join("fixtures");
+    fs::create_dir(&fixtures).expect("fixtures");
+    fs::write(root.join("other.bin"), []).expect("outside vector");
+    std::os::unix::fs::symlink("../other.bin", fixtures.join("empty.bin")).expect("link");
+    fs::write(fixtures.join("MANIFEST.sha256"), EMPTY_VECTOR).expect("manifest");
+    let error = check_fixtures_manifest(&root).expect_err("linked fixture");
+    assert_eq!(error.rule_id(), "MOD-07");
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn fixture_line_requires_single_portable_filename_and_hex_digest() {
+    for name in [
+        "",
+        ".",
+        "..",
+        "-",
+        "/absolute",
+        "../other",
+        "a/b",
+        "a b",
+        "MANIFEST.sha256",
+    ] {
+        assert_eq!(
+            super::fixtures::fixture_name(&EMPTY_VECTOR.replace("empty.bin", name)),
+            None
+        );
+    }
+    assert_eq!(
+        super::fixtures::fixture_name(&EMPTY_VECTOR.replacen('e', "g", 1)),
+        None
+    );
+    assert_eq!(
+        super::fixtures::fixture_name(&EMPTY_VECTOR.replace("  ", " ")),
+        None
+    );
+}
+
+#[test]
+fn manifest_target_specific_core_dependency_rejected() {
+    let root = temp_dir("target_dep");
+    fs::create_dir_all(root.join("crates/core")).expect("core");
+    fs::write(root.join("Cargo.toml"), "[workspace]").expect("workspace");
+    fs::write(root.join("crates/core/Cargo.toml"), "[package]\nname = 'demo-core'\ndescription = 'core'\nreadme = false\n[target.'cfg(windows)'.dependencies.other]\nversion = '1'").expect("manifest");
+    let error = manifest::check_edges(&root, &root.join("crates/core"), &toml::Table::new())
+        .expect_err("target dependency");
+    assert_eq!(error.rule_id(), "ARCH-01");
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+const SAMPLE_PACKAGE: &str = "[package]\nname='sample'\ndescription='example'\nreadme=false\n";
+
+#[test]
+fn manifest_inherited_alias_uses_actual_path() {
+    let root = temp_dir("inherited_alias").canonicalize().expect("root");
+    let member = root.join("crates/engine-sample");
+    fs::create_dir_all(&member).expect("engine");
+    fs::write(
+        member.join("Cargo.toml"),
+        format!("{SAMPLE_PACKAGE}[dependencies]\ntrusted-core.workspace=true"),
+    )
+    .expect("manifest");
+    for target in ["core", "adapter-memory"] {
+        let path = root.join("crates").join(target);
+        fs::create_dir_all(&path).expect("target");
+        let workspace = format!("[workspace.dependencies]\ntrusted-core={{package='demo-{target}',path='crates/{target}'}}").parse().expect("workspace");
+        let edges = manifest::check_edges(&root, &member, &workspace);
+        if target == "core" {
+            assert!(edges.expect("allowed").contains(&path));
+        } else {
+            assert_eq!(edges.expect_err("adapter").rule_id(), "ARCH-02");
+        }
+    }
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn manifest_comments_and_dev_edges_do_not_establish_production_use() {
+    let root = temp_dir("dev_only");
+    fs::write(
+        root.join("Cargo.toml"),
+        format!("{SAMPLE_PACKAGE}# demo-core\n[dev-dependencies]\ndemo-core={{path='../core'}}"),
+    )
+    .expect("manifest");
+    assert!(
+        manifest::check_edges(&root, &root, &toml::Table::new())
+            .expect("edges")
+            .is_empty()
+    );
+    fs::write(
+        root.join("Cargo.toml"),
+        SAMPLE_PACKAGE.replace("readme=false", "# readme = false"),
+    )
+    .expect("manifest");
+    assert_eq!(
+        manifest::check_member_manifest(&root.join("Cargo.toml"))
+            .expect_err("comment")
+            .rule_id(),
+        "ARCH-08"
+    );
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn manifest_layer_allowlists_reject_misleading_names() {
+    let root = temp_dir("false_identity").canonicalize().expect("root");
+    fs::create_dir_all(root.join("crates/engine-x")).expect("engine");
+    for (member, dep, rule) in [
+        ("crates/ports", "fake-core='1'", "ARCH-02"),
+        (
+            "crates/adapter-x",
+            "alias={path='../engine-x',package='demo-engine-x'}",
+            "ARCH-04",
+        ),
+        ("xtask", "toml={package='other',version='1'}", "ARCH-06"),
+        ("xtask", "toml={git='example'}", "ARCH-06"),
+        ("bins/ctl", "tool={path='../../xtask'}", "ARCH-05"),
+    ] {
+        let path = root.join(member);
+        fs::create_dir_all(&path).expect("member");
+        fs::write(
+            path.join("Cargo.toml"),
+            format!("{SAMPLE_PACKAGE}[dependencies]\n{dep}"),
+        )
+        .expect("manifest");
+        let err =
+            manifest::check_edges(&root, &path, &toml::Table::new()).expect_err("invalid edge");
+        assert_eq!(err.rule_id(), rule);
+    }
+    fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn resolved_graph_checks_longest_chain_even_with_shortcut() {
+    let root = Path::new("workspace");
+    let bin = root.join("bins/ctl");
+    let engine = root.join("crates/engine-x");
+    let ports = root.join("crates/ports");
+    let core = root.join("crates/core");
+    let extra = root.join("crates/extra");
+    let mut graph = std::collections::BTreeMap::from([
+        (bin, [engine.clone(), core.clone()].into()),
+        (engine, [ports.clone()].into()),
+        (ports, [core.clone()].into()),
+        (core.clone(), std::collections::BTreeSet::new()),
+    ]);
+    super::graph::compare(root, &graph, &graph).expect("four crates");
+    graph.insert(extra.clone(), std::collections::BTreeSet::new());
+    graph.insert(core, [extra].into());
+    let err = super::graph::compare(root, &graph, &graph).expect_err("five crates");
+    assert_eq!(err.rule_id(), "ARCH-10");
+}
+
+#[test]
+fn resolved_graph_requires_exact_members_and_production_reachability() {
+    let root = Path::new("workspace");
+    let core = root.join("crates/core");
+    let bin = root.join("bins/ctl");
+    let mut declared = std::collections::BTreeMap::from([
+        (bin.clone(), [core.clone()].into()),
+        (core.clone(), std::collections::BTreeSet::new()),
+        (root.join("crates/test-support"), [core.clone()].into()),
+    ]);
+    let mut actual = declared.clone();
+    actual.remove(&core);
+    let mismatch = super::graph::compare(root, &declared, &actual).expect_err("missing member");
+    assert_eq!(mismatch.rule_id(), "ARCH-06");
+    actual.insert(core, std::collections::BTreeSet::new());
+    actual.insert(bin.clone(), std::collections::BTreeSet::new());
+    let mismatch = super::graph::compare(root, &declared, &actual).expect_err("missing edge");
+    assert_eq!(mismatch.rule_id(), "ARCH-06");
+    declared.insert(bin, std::collections::BTreeSet::new());
+    let orphan = super::graph::compare(root, &declared, &actual).expect_err("test-only consumer");
+    assert_eq!(orphan.rule_id(), "ARCH-05");
+}
+
+#[test]
+fn syntax_ignores_examples_and_checks_multiline_constructs() {
+    let path = Path::new("crates/core/src/lib.rs");
+    for (code, rule) in [
+        ("fn f() { let\n _=task(); }", "ERR-03"),
+        ("#[cfg_attr(test, allow(dead_code))] struct X;", "LINT-02"),
+        ("#[expect(unused, dead_code)] struct X;", "LINT-02"),
+        ("pub mod math {} pub use self::{math::X};", "MOD-06"),
+        ("pub use x::{A, *};", "MOD-06"),
+        ("fn f() { std :: env :: var(\"KEY\"); }", "MOD-07"),
+        ("fn f() { Command::new(\"sh\").arg(\"-c\"); }", "SEC-04"),
+        ("fn incomplete(", "LINT-03"),
+    ] {
+        let error = source::check_rust_source(path, code).expect_err("blocked syntax");
+        assert_eq!(error.rule_id(), rule, "{code}");
+    }
+    let examples = r#"
+/* let _ = task(); */
+const EXAMPLE: &str = "HashMap .ok() #[deprecated]";
+struct HashMapStats;
+mod nested { pub mod math {} }
+pub use math::X;
+"#;
+    source::check_rust_source(path, examples).expect("examples and unrelated scopes");
+}
+
+#[test]
+fn syntax_checks_renamed_imports() {
+    let path = Path::new("crates/engine-demo/src/state.rs");
+    for (code, rule) in [
+        ("use std::{env::{var as fetch}};", "MOD-07"),
+        ("use std::collections::HashMap as Table;", "SAFE-04"),
+        (
+            "use std::sync::atomic::Ordering::{Relaxed as Weak};",
+            "MEM-07",
+        ),
+        (
+            "use tokio::sync::mpsc::unbounded_channel as channel;",
+            "MEM-04",
+        ),
+        (
+            "type Shared = std::sync::Arc<std::sync::Mutex<u8>>;",
+            "MEM-04",
+        ),
+    ] {
+        let err = source::check_rust_source(path, code).expect_err("restricted syntax");
+        assert_eq!(err.rule_id(), rule, "{code}");
+    }
+    let err = source::check_rust_source(
+        Path::new("xtask/src/gate/tests.rs"),
+        "fn f() {\n let _ = task();\n}",
+    )
+    .expect_err("no file exemptions");
+    assert!(err.to_string().contains("tests.rs:2 "), "{err}");
+}
+
+#[test]
+fn clippy_resolves_result_methods_without_banning_unrelated_names() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let run = |body: &str| {
+        let mut child = Command::new("clippy-driver")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env("CLIPPY_CONF_DIR", super::super::workspace_root())
+            .args([
+                "--edition=2024",
+                "--emit=metadata",
+                "-o",
+                "-",
+                "-Dclippy::disallowed_methods",
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start pinned Clippy");
+        writeln!(child.stdin.take().expect("stdin"), "fn main() {{ {body} }}").expect("source");
+        child.wait_with_output().expect("Clippy output")
+    };
+    for bad in [
+        "let _value = Err::<u8, ()>(()).ok();",
+        "let _value = Result::ok(Ok::<u8, ()>(1));",
+        "let _value = Err::<u8, ()>(()).unwrap_or_default();",
+        "macro_rules! discard { ($e:expr) => { $e.ok() }; } let _value = discard!(Err::<u8, ()>(()));",
+    ] {
+        let output = run(bad);
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && diagnostic.contains("[ERR-03]"),
+            "{diagnostic}"
+        );
+    }
+    let good = "struct Status; impl Status { fn ok(self) -> bool {true} } let _ready = Status.ok(); let _size = std::env::args().next().unwrap_or_default();";
+    source::check_rust_source(
+        Path::new("crates/core/src/a.rs"),
+        &format!("fn main() {{ {good} }}"),
+    )
+    .expect("unrelated names");
+    let output = run(good);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn inline_test_budget_ends_at_its_own_closing_brace() {
+    let path = Path::new("crates/core/src/example.rs");
+    let code = |count| {
+        format!(
+            "#[cfg( test )] mod checks {{\n{}{}{}\n}}\n{}",
+            "/// sample\n".repeat(20),
+            "/* outer /* nested */ */\n".repeat(20),
+            "const _: u8 = 0;\n".repeat(count),
+            "const _: u8 = 1;\n".repeat(160)
+        )
+    };
+    source::check_rust_source(path, &code(148)).expect("150 including braces");
+    let err = source::check_rust_source(path, &code(149)).expect_err("151 lines");
+    assert_eq!(err.rule_id(), "BUD-01");
+}
+
+#[test]
+fn tokei_checks_coverage_and_nested_comment_classification() {
+    let root = temp_dir("tokei");
+    for name in ["bins", "crates", "xtask/src"] {
+        fs::create_dir_all(root.join(name)).expect("create directory");
+    }
+    fs::write(root.join("xtask/Cargo.toml"), "").expect("manifest");
+    let file = root.join("xtask/src/lib.rs");
+    let code = |count| {
+        format!(
+            "{}{}",
+            "/* nested /* block */ */\n".repeat(20),
+            "const _: &str = \"//\";\n".repeat(count)
+        )
+    };
+    fs::write(&file, code(100)).expect("source");
+    super::budget::check(&root, std::slice::from_ref(&file)).expect("100 code lines");
+    assert!(super::budget::check(&root, &[]).is_err());
+    fs::write(&file, code(101)).expect("source");
+    let err = super::budget::check(&root, &[file]).expect_err("101 lines");
+    assert_eq!(err.rule_id(), "BUD-01");
+    fs::remove_dir_all(root).expect("cleanup");
 }

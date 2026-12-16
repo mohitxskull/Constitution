@@ -1,0 +1,19 @@
+[package]
+name = "domain_arithmetic"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Isolated compiler lint for constitutional domain arithmetic"
+readme = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Why: Register a rustc late pass using Dylint's versioned driver interface.
+dylint_linting = { version = "=6.6.0", default-features = false }
+
+[package.metadata.rust-analyzer]
+rustc_private = true

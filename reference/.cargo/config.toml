@@ -7,4 +7,4 @@ linker = "cc"
 rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 
 [alias]
-xtask = "run --package xtask --"
+xtask = "run --locked --offline --package xtask --"

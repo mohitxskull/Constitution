@@ -1,8 +1,8 @@
 # Critical-Systems Rust Codebase Constitution
 
-**[CONSTITUTION.md](./CONSTITUTION.md)** (v1.7) is a single-file, high-assurance Rust architecture, safety, compile-speed, and code-quality law for mission-critical systems, backed by a compiling **[reference/](./reference/)** workspace proving every rule passes its own gate.
+[CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
-## 10-Second Adoption
+## Start adoption
 
 Copy `CONSTITUTION.md` into your repository root and bind coding agents automatically via `AGENTS.md`:
 
@@ -16,16 +16,19 @@ Read `./CONSTITUTION.md` before planning, writing, or reviewing code; resolve ev
 EOF
 ```
 
-## Verify the Reference Court
+## Run the reference checks
+
+[Provision the reference tools](./reference/README.md) before the first offline run.
 
 ```bash
 cd reference
 cargo xtask quick     # fmt, arch-gate, clippy -D warnings, workspace tests
-cargo xtask verify    # per-binary clippy, rustdoc --document-private-items, doctests, nextest, DST, deny, machete
+cargo xtask verify    # workspace Clippy, rustdoc, doctests, nextest, DST, deny, machete
+cargo xtask ci        # verify, semantic controls, domain lint and release build
 ```
 
 ## Operational Prompts
 
 - **Plan (`§0.3` / `[CHAR-07]`):** `Read CONSTITUTION.md. Author the compiling .rs specification skeleton (L0 //! # Glossary, //! # Threat Model, //! # Resource Budget, state transition matrices, [INV-*] IDs, documented signatures) passing cargo doc --workspace --no-deps --document-private-items before writing function bodies.`
-- **Converge (`§0.3` / `[CHAR-08]`):** `Bring this repo to Stage 3 compliance with CONSTITUTION.md bottom-up (L0 -> L1 -> L2a || L2b -> L3 + xtask/arch-gate) until cargo xtask ci exits 0 offline with zero warnings and all 25 §22 checks pass.`
+- **Converge (`§0.3` / `[CHAR-08]`):** `Bring this repo to Stage 3 compliance with CONSTITUTION.md bottom-up (L0 -> L1 -> L2a || L2b -> L3 + xtask/arch-gate) with §0.4 hazard evidence, a verified §14.2 release and independent §22 approval.`
 - **Audit (`§22`):** `Act as an independent adversarial reviewer against CONSTITUTION.md. Cite every defect as [RULE-ID] path:line — failure mode — required fix and certify all 25 items in §22.`

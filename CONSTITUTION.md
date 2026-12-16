@@ -1,11 +1,11 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.8 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 1.9 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
 > **Safety > Correctness > Determinism > Performance > Developer & Operator Experience**.
-> Code and its compiler-checked in-source comments are the **sole source of truth** — external
+> Code and its reviewed in-source comments are the **sole source of truth** — external
 > documentation trees are forbidden. Every rule carries a stable ID (`[TAG-NN]`) and enforcement
 > mechanism (`[rustc]`, `[clippy]`, `[rustdoc]`, `[arch-gate]`, `[deny]`, `[test]`, `[review]`).
 
@@ -70,7 +70,7 @@
   specs, domain glossaries, threat models, invariants, transition matrices, wire layouts,
   resource budgets, design rationales, and operator recovery procedures live inside `.rs` source
   files (`//!`, `///`, `//`), manifest `# Why:` comments, and compiled CLI `--help` / `Error`
-  outputs, verified by `rustc` and `rustdoc` (§16). External `docs/` folders, standalone ADRs,
+  outputs (§16). Reviewers verify meaning against behavior. External `docs/` folders, standalone ADRs,
   Markdown runbooks, wikis, and subcrate `README.md` files are forbidden.
 - **[CHAR-05] `[arch-gate]` Zero-override invariants vs scoped tool annotations:**
   - *Zero-override safety invariants* admit **no** waivers, suppressions, or allowlists:
@@ -103,7 +103,7 @@
   3. *Adversarial review:* rubber-stamp approvals are forbidden. An **independent reviewer**
      (never the author) actively attempts to falsify invariants, cites `[RULE-ID] path:line`,
      states the failure mode, verifies tests fail when guarded logic is removed, and certifies
-     all 25 items in §22.
+     the applicable §22 decision for the declared stage.
   4. *Clean-slate convergence:* when migrating a non-compliant codebase, never bend the target
      architecture for smaller diffs or carry debt ratchets — extract domain specs into `L0` `//!`
      headers and golden fixtures first, stand up `xtask`/`arch-gate`, and rebuild bottom-up
@@ -117,7 +117,32 @@
     keyed audit chain, flight-recorder bit-exact replay, and CLI contracts green.
   - *Stage 3 — Production Release Conformance:* Stage 2 + Miri, `kani` proofs, `trybuild`,
     `cargo-mutants`, fuzzing, `kill -9` crash matrix, `[INV-*]` traceability audit, and
-    independent §22 sign-off.
+    a complete `release` run (§14.2), and independent §22 sign-off.
+
+### 0.4 Adoption and evidence of risk control
+
+- **[CHAR-09] `[review][test]` Establish the operating envelope first.** Identify deployed
+  configurations, trust boundaries, external effects, load limits and recovery dependencies.
+  For existing systems pin the revision in service and capture sanitized inputs, durable state
+  and observed outcomes as fixtures before migration. Compare old and proposed behavior on
+  isolated copies with external effects disabled. Explain each difference against approved
+  invariants. Unexplained differences block cutover. For new systems derive expected outcomes
+  independently from domain requirements.
+- **[CHAR-10] `[review][test]` Trace hazards through recovery.** In the owning module's
+  `//! # Invariants`, give each credible loss scenario a stable `[HAZ-<DOMAIN>-NN]` ID.
+  Consider missing, duplicated, late and reordered effects and shared dependency failures.
+  Record the trigger, unacceptable outcome, assumptions, `[INV-*]` control, enforcing Rust
+  item, observable failure signal, safe response and conditions for resuming. For timed
+  responses specify the clock, start event, deadline and rationale. Link positive and fault
+  tests by name. Exercise the boundary and the first violation. Reviewers trace each scenario
+  to its tests and back, challenge assumptions and record residual risk and its owner.
+  An unverified assumption needed for safety blocks release. Owners cannot waive a rule.
+
+  Example for a ledger — `[HAZ-LEDGER-01]` covers a lost acknowledgement after settlement.
+  `[INV-LEDGER-01]` permits at most one debit per transfer ID. At the acknowledgement
+  deadline enter `Ambiguous`. Restart from durable intent, inject a late acknowledgement
+  and verify one debit, no second dispatch and reconciliation against the settlement record.
+  If that record is unavailable, keep the transfer blocked and expose its status to the operator.
 
 ---
 
@@ -191,8 +216,8 @@ impl Engine {
   adapter-*/src/codec.rs` and convert to `L0` types via validated `TryFrom`.
 - **[ARCH-05] `[arch-gate]` Thin `L3` composition roots & single authority:** `bins/*` wire
   adapters and engines, parse CLI/config, init telemetry, and own process lifecycle — zero
-  business logic. Every library crate has >= 1 workspace dependent (orphan libraries fail
-  `arch-gate`), and no library depends on a binary. Exactly one component owns each authority
+  business logic. Every production library has at least one direct production consumer
+  in the workspace, and no library depends on a binary. Exactly one component owns each authority
   (command admission, interlock/halt state, lease, status projection, policy approval, audit
   append).
 
@@ -231,18 +256,20 @@ impl Engine {
 │   ├── adapter-<target>/            # L2a external wire/DB/bus adapter (codec.rs owns wire spec)
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
-├── xtask/                           # ZERO-DEP (std-only) workspace gate & automation binary
+├── xtask/                           # isolated workspace gate & automation binary
 ├── fuzz/                            # cargo-fuzz targets + fuzz/corpus/<target>/
 ├── benches/                         # deterministic instruction-count & latency benchmarks
 └── fixtures/                        # golden wire/hash/replay vectors + MANIFEST.sha256
 ```
 
-- **[ARCH-06] `[arch-gate]` Closed root, zero-dep `xtask`, & `build.rs` ban:** Unlisted root
+- **[ARCH-06] `[arch-gate]` Closed root, isolated `xtask`, & `build.rs` ban:** Unlisted root
   files, stray dotfiles, Makefiles, shell scripts, `docs/` folders, and `.md` files inside any
   subdirectory fail `arch-gate`. Optional `deploy/` holds provisioning manifests only; optional
-  `vendor/` holds vendored crates for air-gapped builds. `xtask/Cargo.toml` has an **empty
-  `[dependencies]` table** (`std`-only; verifies `fixtures/MANIFEST.sha256` via OS `sha256sum -c`
-  / `shasum -a 256 -c`, never hand-rolling crypto). `build.rs` is banned in `crates/*`; `bins/*`
+  `vendor/` holds vendored crates for air-gapped builds. Keep `xtask` isolated from product crates.
+  Limit direct runtime dependencies to the default registry's `toml`, `cargo_metadata`,
+  `syn`, `proc-macro2` and `serde_json` for manifests, Cargo resolution, Rust syntax,
+  source locations and machine-readable tool reports, subject to §17. Verify `fixtures/MANIFEST.sha256` via OS `sha256sum -c`
+  / `shasum -a 256 -c`, never hand-rolling crypto. `build.rs` is banned in `crates/*`; `bins/*`
   may use a minimal `build.rs` strictly for Git SHA / toolchain metadata with
   `cargo::rerun-if-changed=.git/HEAD`.
 - **[ARCH-07] `[arch-gate]` Mandatory layer skeletons & prefix-free folders:** Folder names
@@ -273,8 +300,11 @@ impl Engine {
 ### 1.4 Wide-and-shallow DAG topology and crate split/merge triggers
 
 - **[ARCH-10] `[arch-gate][review]` DAG depth `<= 4` & split/merge criteria:** Internal crate
-  dependency chains never exceed 4 hops (`core -> ports -> adapter/engine -> bin`) so multi-core
-  Cargo `.rmeta` pipelining saturates CPUs. Split a crate when external dependency sets diverge,
+  production dependency chains contain at most four crates (three edges), counting both
+  endpoints. Measure the longest path from each binary, including optional and target-specific
+  normal edges. Shorter paths do not excuse deeper ones. The four layers
+  (`core -> ports -> adapter/engine -> bin`) allow multi-core
+  Cargo `.rmeta` pipelining. Split a crate when external dependency sets diverge,
   blast radii/authorities diverge, or executable SLOC exceeds **12,000** and bottlenecks
   `cargo build --timings`. Merge same-layer sibling crates that change in lockstep, require
   orphan-rule wrappers, or sit under ~300 SLOC with one consumer and no isolated dependency.
@@ -336,11 +366,16 @@ impl Engine {
   crate has **exactly one** public path (`prelude` modules, `pub use foo::*`, re-exporting
   third-party types, and compatibility aliases are forbidden; mark deliberate facade exports from
   `pub(crate)` submodules with `#[doc(inline)]`). Ban cyclic sibling modules.
-- **[MOD-07] `[rustc][review]` Minimal visibility & clean tree:** Private by default; escalate
+- **[MOD-07] `[rustc][arch-gate][review]` Minimal visibility & clean tree:** Private by default; escalate
   `pub(super)` -> `pub(crate)` -> `pub`. Domain structs keep private fields behind `new`/`try_new`
   and getters without `get_` (public fields allowed only on crate-private adapter `codec.rs`
-  DTOs). Generated code builds into `OUT_DIR` (never committed). Every file in `fixtures/` is
-  listed in `fixtures/MANIFEST.sha256`. Config parses once at startup in `bins/*/src/config.rs`;
+  DTOs). Generated code builds into `OUT_DIR` (never committed). Require a real, flat
+  `fixtures/` directory containing only regular files, including `MANIFEST.sha256` and at
+  least one vector. Reject symbolic links. Each manifest line contains 64 hexadecimal
+  SHA-256 digits, two ASCII spaces and one filename (ASCII letters, digits, dots, underscores
+  and hyphens, excluding `.`, `..` and `-`). Require exactly one entry per vector and no
+  others. Reject malformed or duplicate entries before checking every digest. Exclude the
+  manifest itself. Config parses once at startup in `bins/*/src/config.rs`;
   `std::env::var` outside `bins/*` is forbidden.
 
 ---
@@ -349,7 +384,13 @@ impl Engine {
 
 - **[BUD-01] `[clippy][arch-gate]` Immutable SLOC & structural ceilings:** Rust line budgets
   count **executable non-comment, non-blank lines (SLOC)** so thorough `//!`/`///` specifications
-  are never penalized or truncated to pass a line counter:
+  are never penalized or truncated to pass a line counter. Use pinned Tokei Rust code counts
+  per file and sum them by owning crate, including tests and build scripts. Check the complete
+  file inventory against the report. Reject missing, duplicate or inaccurate metrics.
+  Apply the 100-line parent budget to `lib.rs` and source files with a sibling module
+  directory. Dedicated test files use the test budget. For each inline `#[cfg(test)] mod`,
+  count distinct token-bearing lines from the opening through closing brace, excluding
+  comments. Measure functions with Clippy's `too_many_lines` lint.
 
 | Unit | Hard Ceiling | Target | Enforcer |
 | :--- | :---: | :---: | :--- |
@@ -566,8 +607,10 @@ impl core::error::Error for Error {}
   external codes into `Auth | RateLimit | Transient | Permanent | Ambiguous` (unknown codes and
   undecodable `2xx`/ACKs classify as `Ambiguous`, never `Rejected`). Mutating commands never
   blindly retry on timeout or `Ambiguous`.
-- **[ERR-03] `[arch-gate]` Unconditional ban on silent `Result` discards:** `let _ =`, `.ok()`,
-  and `.unwrap_or_default()` on `Result` are forbidden everywhere. Intentionally lossy paths call
+- **[ERR-03] `[clippy][arch-gate]` Unconditional ban on silent `Result` discards:** `let _ =`, `.ok()`,
+  and `.unwrap_or_default()` on `Result` are forbidden everywhere. Check wildcard bindings
+  structurally and enforce both methods by resolved identity in Clippy. A matching method
+  name on an unrelated type is insufficient evidence of a discard. Intentionally lossy paths call
   an explicit named handler (`telemetry::emit_counting_drops(...)`) that matches every variant
   and increments a drop counter.
 
@@ -575,11 +618,13 @@ impl core::error::Error for Error {}
 
 ## 7. Numerics, Money, Physical Units and Time
 
-- **[NUM-01] `[clippy][arch-gate]` Fixed-width integers & no arithmetic operator overloading:**
+- **[NUM-01] `[clippy][arch-gate][test]` Fixed-width integers & no arithmetic operator overloading:**
   Domain, storage, and wire models use explicit widths (`u8`..`u128`, `i8`..`i128`); `usize`/
   `isize` appears solely at in-memory slice indexing boundaries. Never implement
   `core::ops::{Add, Sub, Mul, Div, Rem}` on domain quantities — expose named checked methods
-  (`try_add`, `checked_mul_ratio`, `saturating_elapsed_since`). Use lossless `From` or checked
+  (`try_add`, `checked_mul_ratio`, `saturating_elapsed_since`). In CI use a compiler late lint
+  on domain crates to resolve the actual traits, including aliases and macro expansions.
+  Test a rejected aliased implementation and an accepted local namesake. Use lossless `From` or checked
   `TryFrom` (no silent `as` casts).
 - **[NUM-02] `[clippy][review]` Iterator combinators & `Index`/`Count`/`SizeBytes`:** Prefer
   slice iterators (`.iter().enumerate()`, `.chunks_exact()`, `.windows(2)`, `.take()`, `.zip()`)
@@ -851,7 +896,7 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 
 - **[LINT-01] `[rustc][clippy][rustdoc]` Pinned Stable toolchain & workspace lints:**
   `rust-toolchain.toml` pins an exact Stable Rust release (`nightly` is invoked explicitly by
-  `xtask` only for `miri`, `kani`, `fuzz`, `llvm-lines`, and `udeps`). `rustfmt.toml` enforces
+  `xtask` only for `miri`, `kani`, `fuzz`, `llvm-lines`, `udeps` and isolated Dylint checks). `rustfmt.toml` enforces
   4-space indentation, `max_width = 100`, and `edition = "2024"`. `cargo xtask` is the sole
   automation runner; clippy runs per binary with `-D warnings`:
 
@@ -872,6 +917,10 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 allow_attributes = "deny"                 # Forbids #[allow]; use #[expect(lint, reason = "...")]
 cognitive_complexity = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+let_underscore_must_use = "deny"
+too_many_lines = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"                            # Explicit assert! only for invariant corruption (§4.2)
@@ -908,6 +957,8 @@ disallowed-types = [
 ]
 
 disallowed-methods = [
+    { path = "core::result::Result::ok", reason = "[ERR-03] Handle the error or propagate it with ?" },
+    { path = "core::result::Result::unwrap_or_default", reason = "[ERR-03] Match the error explicitly" },
     { path = "std::time::SystemTime::now", reason = "Inject wall clock from one L2a adapter ([NUM-05])" },
     { path = "std::time::Instant::now", reason = "Pass MonotonicNanos by value into L0/L2b ([NUM-05])" },
     { path = "std::thread::sleep", reason = "Sleeping tests and unbounded blocking sleeps are forbidden ([VER-02])" },
@@ -926,9 +977,17 @@ disallowed-methods = [
   (emitting 3-part diagnostics: `[RULE-ID] path:line`, violated rule, exact remediation) checking:
   1. Closed-world root whitelist (`.cargo/config.toml`, `README.md <= 50` lines), zero `docs/`
      and zero subcrate `.md` files, zero `mod.rs` anywhere, max 1 `tests/it.rs` per crate, zero
-     `build.rs` in `crates/*`, empty `[dependencies]` in `L0` and `xtask`, non-empty `description`
+     `build.rs` in `crates/*`, zero runtime dependencies in `L0`, §1.2 tooling isolation, non-empty `description`
      and `readme = false` in every crate `Cargo.toml`, crate naming grammar, layer
      skeletons, orphan-library absence, and `fixtures/MANIFEST.sha256` (`sha256sum -c`).
+     Parse manifests structurally. Include optional and target-specific runtime declarations,
+     resolve workspace inheritance and aliases, and identify local edges by canonical path.
+     Require explicit paths for internal dependencies. Comments, dev dependencies, build
+     dependencies and `test-support` cannot establish production use. Reject production
+     edges to `test-support` or `xtask`. Compare membership and internal normal edges against
+     `cargo metadata --format-version 1 --all-features --locked --offline` across targets.
+     Resolve package IDs to member directories. Require every production library to be
+     reachable from a binary. This union check does not replace separate feature builds.
   2. Diamond DAG (`depth <= 4`), `#![cfg_attr(not(test), no_std)]` on `L0`, zero proc-macro/
      async/I/O deps in `L0`/`L1`/`L2b`, zero edges between `adapter-*` and `engine-*`, zero
      leaked third-party types in `L0`/`L1`/`L2b`, and zero `#[non_exhaustive]` on internal
@@ -942,6 +1001,23 @@ disallowed-methods = [
      `.proptest-regressions`, or historical meta-comments.
   5. **Live-needle self-tests:** every detector is verified by a unit test feeding a synthetic
      violation fixture to prove it still fires after refactors.
+  6. **Rust syntax checks:** Parse every governed Rust file, including the gate and its tests.
+     Fail on parse errors. Inspect syntax nodes across line breaks and nested scopes. Test
+     rejection of actual violations alongside acceptance of comments, example strings and
+     unrelated identifiers. Report the offending source line. Source inspection precedes
+     macro expansion and type resolution. For rules that depend on generated code, resolved
+     names or receiver types, supply compiler, Clippy or independent review evidence covering
+     those cases before claiming compliance.
+
+- **[LINT-05] `[review][test]` Select enforcement by capability.** Prefer Rust types and
+  compiler lints, then configured Clippy and maintained tools. Before adding a custom
+  detector, document the uncovered case, maintenance rationale and responsible owner in
+  the gate source. Require passing and failing controls. Use Cargo metadata for package
+  identities, Tokei for file metrics and Rust syntax for structural rules. Use a Dylint
+  late pass only for remaining rules requiring compiler resolution. Pin its driver,
+  nightly and library lockfile outside the product workspace. Exercise the controls with
+  the same driver and lint library as the candidate. A missing library, unexpected
+  diagnostic or failed control blocks CI. Keep product builds on the pinned stable toolchain.
 
 ### 14.2 Non-bypassable hermetic lanes
 
@@ -951,7 +1027,7 @@ disallowed-methods = [
 | :--- | :--- | :--- |
 | `quick` | Inner loop | `fmt --check`, affected `clippy -D warnings`, `arch-gate`, affected unit tests |
 | `verify` | Pre-commit | Per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, `nextest`, `arch-gate` + live-needle self-tests, DST (>= 256 seeds), flight-recorder replay, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo deny --offline --exclude-dev check bans` + `licenses sources`, `cargo-machete` |
-| `ci` | Every PR / merge | `verify` + Miri (`L0`/`L2b`), `trybuild` capability/typestate proofs, `kill -9` crash matrix, CLI `--output json` & `--dry-run` contracts, golden wire/hash vectors, `cargo-public-api`, diff `cargo-mutants`, coverage floors, fuzz smoke |
+| `ci` | Every PR / merge (build-up scope per §22) | `verify` + Dylint domain checks and controls (§14.1), Miri (`L0`/`L2b`), `trybuild` capability/typestate proofs, `kill -9` crash matrix, CLI `--output json` & `--dry-run` contracts, golden wire/hash vectors, `cargo-public-api`, diff `cargo-mutants`, coverage floors, fuzz smoke |
 | `nightly` | Scheduled | Full `cargo-mutants`, `kani` proofs on `L0`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom, `cargo hack --feature-powerset`, `cargo llvm-lines`, instruction-count & latency benchmarks, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
 | `contract` | Scheduled / operator | Read-only external system/hardware contract probes |
 | `release` | Signed tag | Full `ci` + `nightly`, reproducible `--locked` build, restore drill, signed release manifest & SBOM |
@@ -1001,8 +1077,8 @@ disallowed-methods = [
 ## 17. Dependencies and Supply Chain
 
 - **[DEP-01] `[review]` Dependency ladder:** `core`/`alloc`/`std` -> workspace crate -> vetted
-  minimal crate -> small, exhaustively tested domain code (`L0` `[dependencies]` and `xtask` stop
-  at the standard toolchain). Never hand-roll crypto, TLS, untrusted parsers, storage engines,
+  minimal crate -> small, exhaustively tested domain code (`L0` remains dependency-free,
+  `xtask` follows [ARCH-06]). Never hand-roll crypto, TLS, untrusted parsers, storage engines,
   compression, allocators, or lock-free primitives; always hand-roll domain types, state
   machines, generational arenas, interlocks, formulas, and policies.
 - **[DEP-02] `[deny][review]` Zero-compromise admission bar:** Every `[workspace.dependencies]`
@@ -1065,7 +1141,7 @@ disallowed-methods = [
 ### 20.1 Zero-friction developer experience
 
 - **[DX-01] `[test]` Post-bootstrap offline loop, 3-part diagnostics & 1-command reproducers:**
-  After one-time provisioning (`cargo fetch --locked` or `vendor/`), `cargo xtask quick` and
+  After provisioning locked crates, pinned tools, compiler components and offline driver caches, `cargo xtask quick` and
   `verify` run 100% offline with zero env vars or background containers. Every `arch-gate`,
   config, and CLI failure prints 3-part diagnostics (`[RULE-ID]`/location + offending value,
   violated invariant, exact remediation). Every DST/fuzz/replay failure prints a single
@@ -1128,25 +1204,54 @@ disallowed-methods = [
   rule). Run monthly dependency batches, monthly toolchain bumps through `nightly`, quarterly
   `cargo-llvm-lines`/`cargo-geiger`/threat reviews, and periodic restore & emergency-halt drills.
 
+- **[GOV-04] `[review][test]` Bind evidence to the release.** The signed §14.2 manifest
+  identifies the commit, constitution and lockfile digests, toolchain, target, profile,
+  features, configuration digest (secret references only), schema versions and artifact
+  digests. For each required check retain its command, inputs, result and immutable evidence
+  reference. Include proof bounds, seeds and tested hardware where relevant. Compare expected
+  checks with completed results. Missing, skipped, stale or failed checks block release.
+  Test rejection by removing a required result and by substituting a different artifact
+  digest. Verify the signature and deployed inputs before activation. Any candidate change
+  invalidates sign-off. Store generated evidence with the release.
+- **[GOV-05] `[review][test]` Rehearse cutover and recovery.** On isolated representative
+  state with pending effects, interrupt migration and first startup. Verify recovery within
+  declared time and data-loss budgets. Prove overlapping old and new writers cannot duplicate
+  effects. Define observable stop conditions and who can resume. Permit rollback only after
+  demonstrating the previous binary can read the resulting state and reconcile intervening
+  effects. Otherwise rehearse forward recovery under containment. Never restore a snapshot
+  without reconciling external commitments before resuming dispatch.
+
 ---
 
 ## 22. Independent Review and Certification Checklist
 
-Every PR merge and Stage 3 compliance certification is verified by an **independent reviewer**
-(never self-certified by the author) against all 25 binary checks. Any **"no"** blocks sign-off:
+An independent reviewer records the revision, decision and evidence for each check in scope.
+Authors cannot approve their own changes. Failed or unverified requirements block approval.
+
+- **Build-up PRs** declare the milestone and scope implemented so far. Apply §21 change
+  gates and §22 checks to that scope. Record each outstanding check, owner and target
+  milestone. Keep deployment disabled. A milestone requires all §0.3 deliverables through
+  that stage. Existing controls cannot be downgraded.
+- **Production PRs** require all 25 checks and the union of applicable §21 change gates.
+  Review release controls in checks 1 and 25 against the proposed change.
+- **Stage 3 and deployment** require all 25 checks against the exact release candidate,
+  including actual release results and recovery evidence. PR approval alone cannot authorize
+  deployment. Emergency containment follows §21 without conferring release approval.
 
 1. **Gate evidence & pinned version (`[CHAR-03]`, `[LINT-04]`):** did `cargo xtask ci` exit `0`
    offline with zero warnings, zero `#[allow]`/`#[deprecated]` attributes, and pinned version?
+   Does the release gate reject incomplete or mismatched evidence per `[GOV-04]`?
 2. **In-code specification & traceability (`[CHAR-07]`, `[DOC-01]`, `[VER-02]`):** do
    `core/src/lib.rs` (`//! # Glossary`), `//! # Threat Model`, `//! # Resource Budget`,
    `//! # Design Decisions`, `[INV-*]` IDs, and transition matrices pass `cargo doc --no-deps
-   --document-private-items` and `cargo test --doc`?
+   --document-private-items` and `cargo test --doc`? Are baseline differences explained and
+   hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`?
 3. **Closed-world anatomy, zero external docs & zero `mod.rs` (`[ARCH-06]`, `[MOD-01]`):** do
    root entries match §1.2 (`README.md <= 50` lines, zero `docs/`, zero subcrate `.md`), with
    layer skeletons, zero `mod.rs` anywhere, and zero `build.rs` in `crates/*`?
-4. **`L0` compiler lock & zero-dep `xtask` (`[ARCH-01]`, `[ARCH-06]`):** does `L0 core` enforce
-   `#![cfg_attr(not(test), no_std)]` with empty `[dependencies]`, and does `xtask` have empty
-   `[dependencies]` (verifying `MANIFEST.sha256` via OS `sha256sum`/`shasum`)?
+4. **`L0` compiler lock & isolated `xtask` (`[ARCH-01]`, `[ARCH-06]`):** does `L0 core` enforce
+   `#![cfg_attr(not(test), no_std)]` with empty `[dependencies]`, and does `xtask` satisfy its dependency
+   allowlist (verifying `MANIFEST.sha256` via OS `sha256sum`/`shasum`)?
 5. **Concrete Sans-IO & sibling DAG (`[ARCH-02]`–`[ARCH-05]`, `[ARCH-10]`):** are `L2b` engines
    concrete non-generic structs (`step(now, event, &mut outbox)`) with zero proc-macros, async,
    I/O, wall clock, leaked external types, or unordered `HashMap`/`HashSet`, isolated from `L2a`
@@ -1211,4 +1316,4 @@ Every PR merge and Stage 3 compliance certification is verified by an **independ
     *why* with valid `[`intra::doc`]` links and zero meta-comments, matching `core` `//! # Glossary`?
 25. **Independent sign-off (`[GOV-01]`, `[CHAR-07]`):** has an independent reviewer verified
     every item above with fresh gate evidence and confirmed predictable placement for a new
-    engineer?
+    engineer? Are cutover and recovery tested per `[GOV-05]`?

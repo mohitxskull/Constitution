@@ -19,6 +19,16 @@ repository = "https://github.com/example/critical-systems-rust-reference"
 publish = false
 
 [workspace.dependencies]
+# Why: Decode Tokei file reports structurally without linking its full language registry.
+serde_json = { version = "1", default-features = false, features = ["std"] }
+# Why: Parse full Rust syntax and visit nodes without matching examples in literals.
+syn = { version = "3", default-features = false, features = ["full", "parsing", "visit", "printing"] }
+# Why: Preserve line locations for architecture diagnostics without reconstructing source offsets.
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
+# Why: Decode Cargo package IDs and resolved edges without parsing human-readable tree output.
+cargo_metadata = { version = "0.23.1", default-features = false }
+# Why: Parse Cargo tables and aliases in xtask without guessing TOML syntax from lines.
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 # Why: Vetted CLI builder API (`default-features = false`, zero proc-macros) for strict L3 UX,
 # aligned `--help`, typo suggestions, and `clap_complete` readiness without `syn`/`clap_derive`.
 clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
@@ -46,6 +56,10 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 allow_attributes = "deny"
 cognitive_complexity = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+let_underscore_must_use = "deny"
+too_many_lines = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

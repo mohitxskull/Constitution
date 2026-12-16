@@ -1,0 +1,376 @@
+//! Source syntax checks before macro expansion. Type identity remains a compiler concern.
+
+use std::path::Path;
+
+use proc_macro2::Span;
+use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
+use syn::visit::{self, Visit};
+use syn::{Expr, Item, Meta, Token, UseTree, Visibility};
+
+use crate::error::Error;
+
+pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
+    let file = syn::parse_file(content).map_err(|err| {
+        Error::gate(
+            "LINT-03",
+            format!("{}:{} {err}", path.display(), err.span().start().line),
+            "fix Rust syntax or update the pinned parser for this edition",
+        )
+    })?;
+    let mut rules = Rules {
+        path,
+        domain: path.parent().is_some_and(|dir| {
+            dir.ancestors().any(|parent| {
+                parent.parent().is_some_and(|p| p.ends_with("crates"))
+                    && parent
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|name| name == "core" || name.starts_with("engine-"))
+            })
+        }),
+        binary: path.components().any(|part| part.as_os_str() == "bins"),
+        error: None,
+    };
+    rules.exports(&file.items);
+    rules.visit_file(&file);
+    rules.error.map_or(Ok(()), Err)
+}
+
+struct Rules<'a> {
+    path: &'a Path,
+    domain: bool,
+    binary: bool,
+    error: Option<Error>,
+}
+
+impl Rules<'_> {
+    fn reject(&mut self, span: Span, rule: &'static str, detail: &str, fix: &str) {
+        if self.error.is_none() {
+            self.error = Some(Error::gate(
+                rule,
+                format!("{}:{} {detail}", self.path.display(), span.start().line),
+                fix,
+            ));
+        }
+    }
+
+    fn exports(&mut self, items: &[Item]) {
+        let mut public = Vec::new();
+        for item in items {
+            if let Item::Mod(module) = item
+                && matches!(module.vis, Visibility::Public(_))
+            {
+                if module.ident == "prelude" {
+                    self.reject(
+                        module.ident.span(),
+                        "MOD-06",
+                        "public prelude",
+                        "export items explicitly",
+                    );
+                }
+                public.push(&module.ident);
+            }
+        }
+        for item in items {
+            if let Item::Use(import) = item
+                && matches!(import.vis, Visibility::Public(_))
+            {
+                self.export_tree(&import.tree, &public);
+            }
+        }
+    }
+
+    fn export_tree(&mut self, tree: &UseTree, modules: &[&syn::Ident]) {
+        match tree {
+            UseTree::Group(group) => {
+                for entry in &group.items {
+                    self.export_tree(entry, modules);
+                }
+            }
+            UseTree::Glob(glob) => self.reject(
+                glob.span(),
+                "MOD-06",
+                "glob re-export",
+                "export explicit names",
+            ),
+            UseTree::Path(path) => {
+                if modules.contains(&&path.ident) {
+                    self.reject(
+                        path.ident.span(),
+                        "MOD-06",
+                        "duplicate public module path",
+                        "make the backing module pub(crate)",
+                    );
+                }
+                self.export_tree(&path.tree, if path.ident == "self" { modules } else { &[] });
+            }
+            UseTree::Name(_) | UseTree::Rename(_) => {}
+        }
+    }
+
+    fn imported(&mut self, tree: &UseTree, prefix: &mut Vec<String>) {
+        match tree {
+            UseTree::Path(path) => {
+                prefix.push(path.ident.to_string());
+                self.imported(&path.tree, prefix);
+                prefix.pop();
+            }
+            UseTree::Group(group) => {
+                for item in &group.items {
+                    self.imported(item, prefix);
+                }
+            }
+            UseTree::Name(name) => self.import_name(prefix, &name.ident),
+            UseTree::Rename(rename) => self.import_name(prefix, &rename.ident),
+            UseTree::Glob(_) => {}
+        }
+    }
+
+    fn import_name(&mut self, prefix: &[String], name: &syn::Ident) {
+        if !self.binary && prefix == ["std", "env"] && name == "var" {
+            self.reject(
+                name.span(),
+                "MOD-07",
+                "environment import outside binary",
+                "read configuration in bins",
+            );
+        }
+        if prefix.last().is_some_and(|part| part == "Ordering") && name == "Relaxed" {
+            self.reject(
+                name.span(),
+                "MEM-07",
+                "relaxed ordering import",
+                "use documented synchronization",
+            );
+        }
+        if self.domain {
+            self.domain_name(name);
+        }
+    }
+
+    fn domain_name(&mut self, name: &syn::Ident) {
+        if name == "HashMap" || name == "HashSet" {
+            self.reject(
+                name.span(),
+                "SAFE-04",
+                "unordered collection",
+                "use ordered or fixed storage",
+            );
+        }
+        if name == "unbounded_channel" {
+            self.reject(
+                name.span(),
+                "MEM-04",
+                "unbounded channel",
+                "use bounded queues",
+            );
+        }
+    }
+
+    fn attribute(&mut self, meta: &Meta) {
+        let path = meta.path();
+        if path.is_ident("deprecated") {
+            self.reject(
+                path.span(),
+                "EXT-02",
+                "deprecated attribute",
+                "cut over atomically",
+            );
+        } else if path.is_ident("non_exhaustive") {
+            self.reject(
+                path.span(),
+                "SAFE-09",
+                "open workspace type",
+                "keep domain types closed",
+            );
+        } else if path.is_ident("allow") {
+            self.reject(
+                path.span(),
+                "LINT-02",
+                "allow attribute",
+                "fix the lint or use a permitted reasoned expectation",
+            );
+        } else if let Meta::List(list) = meta
+            && (path.is_ident("cfg_attr") || path.is_ident("expect"))
+        {
+            match list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) {
+                Ok(args) if path.is_ident("cfg_attr") => {
+                    for nested in args.iter().skip(1) {
+                        self.attribute(nested);
+                    }
+                }
+                Ok(args) => {
+                    if args.iter().any(|arg| arg.path().is_ident("dead_code")) {
+                        self.reject(
+                            path.span(),
+                            "LINT-02",
+                            "dead_code expectation",
+                            "delete unused code",
+                        );
+                    }
+                }
+                Err(err) => self.reject(
+                    err.span(),
+                    "LINT-03",
+                    "unreadable lint attribute",
+                    "use explicit lint names",
+                ),
+            }
+        }
+    }
+}
+
+fn literal(expr: &Expr, expected: &str) -> bool {
+    matches!(expr, Expr::Lit(value) if matches!(&value.lit, syn::Lit::Str(text) if text.value() == expected))
+}
+
+impl<'ast> Visit<'ast> for Rules<'_> {
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        self.imported(&node.tree, &mut Vec::new());
+        visit::visit_item_use(self, node);
+    }
+
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        // Expression lists cover assertions and formatting calls. Other macro grammars
+        // require expansion-aware verification, not a guess from their source text.
+        if let Ok(args) = node.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) {
+            for expr in &args {
+                self.visit_expr(expr);
+            }
+        }
+    }
+
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if let Some((braces, items)) = &node.content {
+            if node.attrs.iter().any(|attr| {
+                attr.path().is_ident("cfg")
+                    && attr
+                        .parse_args::<syn::Ident>()
+                        .is_ok_and(|name| name == "test")
+            }) {
+                match super::budget::inline_lines(braces) {
+                    Ok(count) if count <= 150 => {}
+                    Err(err) => self.reject(
+                        node.ident.span(),
+                        "BUD-01",
+                        &err.to_string(),
+                        "verify module spans",
+                    ),
+                    Ok(_) => self.reject(
+                        node.ident.span(),
+                        "BUD-01",
+                        "inline test block exceeds 150 lines",
+                        "move tests to a dedicated test module",
+                    ),
+                }
+            }
+            self.exports(items);
+        }
+        visit::visit_item_mod(self, node);
+    }
+
+    fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
+        self.attribute(&node.meta);
+    }
+
+    fn visit_local(&mut self, node: &'ast syn::Local) {
+        let pattern = match &node.pat {
+            syn::Pat::Type(typed) => typed.pat.as_ref(),
+            pat => pat,
+        };
+        if matches!(pattern, syn::Pat::Wild(_)) && node.init.is_some() {
+            self.reject(
+                pattern.span(),
+                "ERR-03",
+                "wildcard discard",
+                "handle the outcome explicitly",
+            );
+        }
+        visit::visit_local(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
+        if node.method == "arg"
+            && node.args.first().is_some_and(|arg| literal(arg, "-c"))
+            && let Expr::Call(call) = node.receiver.as_ref()
+            && call
+                .args
+                .first()
+                .is_some_and(|arg| literal(arg, "sh") || literal(arg, "/bin/sh"))
+        {
+            self.reject(
+                node.method.span(),
+                "SEC-04",
+                "shell command",
+                "spawn a binary directly",
+            );
+        }
+        visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_array(&mut self, node: &'ast syn::ExprArray) {
+        let mut args = node.elems.iter();
+        if args.next().is_some_and(|arg| literal(arg, "sh"))
+            && args.next().is_some_and(|arg| literal(arg, "-c"))
+        {
+            self.reject(
+                node.span(),
+                "SEC-04",
+                "shell argument vector",
+                "pass explicit binary arguments",
+            );
+        }
+        visit::visit_expr_array(self, node);
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        let names: Vec<_> = path
+            .segments
+            .iter()
+            .map(|part| part.ident.to_string())
+            .collect();
+        let mut parts = names.iter().map(String::as_str);
+        if !self.binary && parts.clone().take(3).eq(["std", "env", "var"]) {
+            self.reject(
+                path.span(),
+                "MOD-07",
+                "environment read outside binary",
+                "read configuration in bins",
+            );
+        }
+        if parts.any(|name| name == "Ordering")
+            && names.last().is_some_and(|name| name == "Relaxed")
+        {
+            self.reject(
+                path.span(),
+                "MEM-07",
+                "relaxed ordering",
+                "use documented synchronization",
+            );
+        }
+        visit::visit_path(self, path);
+    }
+
+    fn visit_path_segment(&mut self, part: &'ast syn::PathSegment) {
+        if self.domain {
+            let name = &part.ident;
+            self.domain_name(name);
+            if name == "Arc" && shared_lock(part) {
+                self.reject(
+                    name.span(),
+                    "MEM-04",
+                    "unbounded channel or shared lock",
+                    "use bounded queues and single ownership",
+                );
+            }
+        }
+        visit::visit_path_segment(self, part);
+    }
+}
+
+fn shared_lock(part: &syn::PathSegment) -> bool {
+    matches!(&part.arguments, syn::PathArguments::AngleBracketed(args)
+        if matches!(args.args.first(), Some(syn::GenericArgument::Type(syn::Type::Path(inner)))
+            if inner.path.segments.last().is_some_and(|seg| seg.ident == "Mutex" || seg.ident == "RwLock")))
+}

@@ -5,6 +5,8 @@ all-features = false
 ignore = []
 
 [licenses]
+# Tooling only: cargo_metadata derives pull in Unicode identifier tables.
+exceptions = [{ crate = "unicode-ident@=1.0.27", allow = ["Unicode-3.0"] }]
 allow = [
     "Apache-2.0",
     "MIT",
