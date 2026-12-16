@@ -19,12 +19,15 @@
 //! - Volatile secret zeroization lives in `L2a` via the vetted `zeroize` crate (`default-features = false`)
 //!   rather than a hand-rolled `Drop` loop in `L0`, preventing LLVM dead-store elimination in release builds.
 
+pub(crate) mod clock;
 pub(crate) mod codec;
 pub(crate) mod config;
 pub(crate) mod driver;
 pub(crate) mod error;
 pub(crate) mod secret;
 
+#[doc(inline)]
+pub use clock::SessionClock;
 #[doc(inline)]
 pub use codec::{
     COMMAND_FRAME_BYTES, FRAME_BYTES_MAX, PROTOCOL_VERSION, decode_command_frame,

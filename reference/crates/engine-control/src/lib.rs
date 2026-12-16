@@ -2,9 +2,14 @@
 //!
 //! # Invariants
 //!
-//! - `[INV-ENG-01]`: Persist-before-effect — [`demo_ports::OutboundCommand::TransmitBus`] is
+//! - `[INV-ENG-01]`: Persist-before-effect — [`demo_ports::OutboundCommand::DispatchReady`] is
 //!   emitted only after [`demo_ports::InboundEvent::IntentPersisted`] confirms durable storage.
 //! - `[INV-ENG-02]`: Watchdog renewals emit only when [`OperatingMode`] is not halted.
+//!
+//! - `[INV-ENG-03]`: Capacity errors preserve the prior outbox and command lifecycle.
+//!   Observed time and safety revocations never roll back.
+//! - `[INV-ENG-04]`: [`Engine::claim_dispatch`] releases one permit per matching durable
+//!   intent only during a live lease and before any halt.
 //!
 //! # Threat Model
 //!
@@ -13,7 +18,7 @@
 //!
 //! # Resource Budget
 //!
-//! Zero dynamic heap allocations on hot [`Engine::step`] ticks once initialized.
+//! The arena is bounded. The ordered index may allocate on insertion.
 //!
 //! # Design Decisions
 //!

@@ -42,6 +42,7 @@ pub(crate) mod arena;
 pub(crate) mod command;
 pub(crate) mod error;
 pub(crate) mod id;
+pub(crate) mod lease;
 pub(crate) mod policy;
 pub(crate) mod time;
 pub(crate) mod unit;
@@ -55,7 +56,12 @@ pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use id::{CommandId, Digest, HsmKeyId};
 #[doc(inline)]
-pub use policy::{ActuationPermit, RULE_MAX_STEP_MM, SINGLE_STEP_MM_MAX, evaluate_admission};
+pub use lease::{DispatchPermit, WatchdogLease};
+#[doc(inline)]
+pub use policy::{
+    ActuationPermit, Intent, RULE_MAX_STEP_MM, SINGLE_STEP_MM_MAX, check_displacement,
+    evaluate_admission,
+};
 #[doc(inline)]
 pub use time::MonotonicNanos;
 #[doc(inline)]

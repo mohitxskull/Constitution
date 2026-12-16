@@ -1,6 +1,6 @@
 //! Synchronous hardware/transport bus adapter contract wired at `L3`.
 
-use demo_core::{CommandId, Millimeters};
+use demo_core::{DispatchPermit, MonotonicNanos};
 
 use crate::error::Error;
 
@@ -11,5 +11,5 @@ pub trait ActuationBus {
     /// # Errors
     ///
     /// Returns a classified [`Error`] on transport failure or ambiguity.
-    fn transmit(&mut self, command_id: CommandId, step_mm: Millimeters) -> Result<(), Error>;
+    fn transmit(&mut self, permit: DispatchPermit<'_>, now: MonotonicNanos) -> Result<(), Error>;
 }

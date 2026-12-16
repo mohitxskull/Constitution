@@ -13,6 +13,10 @@ pub enum ErrorKind {
     InterlockHalted,
     /// Command identifier was not found in active tracking tables.
     UnknownCommand,
+    /// An existing identifier was presented with a different payload.
+    IntentMismatch,
+    /// Authority is absent, already taken or outside its validity interval.
+    AuthorityDenied,
 }
 
 /// Opaque engine error with structured diagnostic code.

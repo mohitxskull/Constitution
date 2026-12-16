@@ -2,17 +2,17 @@
 
 use alloc::collections::BTreeMap;
 
-use demo_core::{CommandId, FixedArena, LifecycleState, Millimeters, SlotId};
+use demo_core::{ActuationPermit, CommandId, FixedArena, Intent, LifecycleState, SlotId};
 
 extern crate alloc;
 
 /// Tracked active command record stored in contiguous arena memory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct TrackedCommand {
-    /// Idempotent command identifier.
-    pub command_id: CommandId,
-    /// Validated displacement magnitude.
-    pub step_mm: Millimeters,
+    /// Immutable input retained for duplicate and receipt checks.
+    pub intent: Intent,
+    /// Moves out exactly once on the Ready to Dispatched edge.
+    pub(crate) permit: Option<ActuationPermit>,
     /// Current lifecycle state.
     pub lifecycle: LifecycleState,
 }

@@ -9,7 +9,7 @@
 //! - Uses a deterministic xorshift64 generator seeded explicitly by callers so any failure prints
 //!   a single reproducible seed without ambient OS entropy.
 
-use demo_core::{CommandId, Digest, Millimeters, MonotonicNanos};
+use demo_core::{CommandId, Digest, Intent, Millimeters, MonotonicNanos};
 use demo_engine_control::{Engine, EngineConfig, Error, ErrorKind};
 use demo_ports::{InboundEvent, OutboundCommand, Outbox};
 
@@ -25,7 +25,7 @@ use demo_ports::{InboundEvent, OutboundCommand, Outbox};
 pub fn run_seeded_simulation(seed: u64, steps: u32) -> Result<Vec<OutboundCommand>, Error> {
     let config = EngineConfig::try_new(64, 1_000_000)?;
     let mut engine = Engine::new(config);
-    engine.arm_nominal();
+    engine.arm_nominal(MonotonicNanos::new(0))?;
     let mut outbox = Outbox::with_capacity_exact(64);
     let capacity = usize::try_from(steps).map_err(|_| Error::new(ErrorKind::OutboxFull, 0))?;
     let mut journal = Vec::with_capacity(capacity);
@@ -43,27 +43,30 @@ pub fn run_seeded_simulation(seed: u64, steps: u32) -> Result<Vec<OutboundComman
         let step_mm = Millimeters::try_new(step_millimeters)?;
         let digest_byte =
             u8::try_from(rng & 0xFF).map_err(|_| Error::new(ErrorKind::OutboxFull, 0))?;
-        let submit = InboundEvent::SubmitActuation {
+        let intent = Intent {
             command_id,
             step_mm,
             command_hash: Digest::new([digest_byte; 32]),
         };
-        engine.step(now, submit, &mut outbox)?;
+        engine.step(now, InboundEvent::SubmitActuation(intent), &mut outbox)?;
         assert!(
-            outbox.as_slice().contains(&OutboundCommand::PersistIntent {
-                command_id,
-                step_mm
-            }),
+            outbox
+                .as_slice()
+                .contains(&OutboundCommand::PersistIntent(intent)),
             "[INV-ENG-01] persist intent must precede transmission"
         );
         journal.extend_from_slice(outbox.as_slice());
         outbox.clear();
 
-        engine.step(
-            now,
-            InboundEvent::IntentPersisted { command_id },
-            &mut outbox,
-        )?;
+        engine.step(now, InboundEvent::IntentPersisted(intent), &mut outbox)?;
+        assert_eq!(
+            outbox.as_slice(),
+            &[OutboundCommand::DispatchReady { command_id }]
+        );
+        assert_eq!(
+            engine.claim_dispatch(now, command_id)?.consume(now)?,
+            intent
+        );
         journal.extend_from_slice(outbox.as_slice());
         outbox.clear();
     }

@@ -1,6 +1,6 @@
 //! Synchronous storage adapter contract wired at the `L3` composition root.
 
-use demo_core::{CommandId, Millimeters};
+use demo_core::Intent;
 
 use crate::error::Error;
 
@@ -11,5 +11,5 @@ pub trait IntentStore {
     /// # Errors
     ///
     /// Returns a classified [`Error`] if durable storage fails.
-    fn persist_intent(&mut self, command_id: CommandId, step_mm: Millimeters) -> Result<(), Error>;
+    fn persist_intent(&mut self, intent: Intent) -> Result<(), Error>;
 }

@@ -12,14 +12,28 @@ use crate::state::EngineState;
 ///
 /// Returns [`crate::ErrorKind::OutboxFull`] if `outbox` reaches its pre-allocated capacity.
 pub fn queue_ambiguous_queries(state: &EngineState, outbox: &mut Outbox) -> Result<u32, Error> {
+    queue_tick(state, outbox, None)
+}
+
+pub(crate) fn queue_tick(
+    state: &EngineState,
+    outbox: &mut Outbox,
+    renewal: Option<OutboundCommand>,
+) -> Result<u32, Error> {
     let mut queued: u32 = 0;
-    for (&command_id, &slot_id) in &state.by_id {
-        let record = state.arena.get(slot_id)?;
-        if matches!(record.lifecycle, LifecycleState::Ambiguous) {
-            outbox.push(OutboundCommand::ReconcileExternal { command_id })?;
-            queued = queued.saturating_add(1);
-        }
-    }
+    let queries =
+        state
+            .by_id
+            .iter()
+            .filter_map(|(&command_id, &slot_id)| match state.arena.get(slot_id) {
+                Err(err) => Some(Err(Error::from(err))),
+                Ok(record) if record.lifecycle == LifecycleState::Ambiguous => {
+                    queued = queued.saturating_add(1);
+                    Some(Ok(OutboundCommand::ReconcileExternal { command_id }))
+                }
+                Ok(_) => None,
+            });
+    outbox.append_batch(queries.chain(renewal.map(Ok)))?;
     Ok(queued)
 }
 

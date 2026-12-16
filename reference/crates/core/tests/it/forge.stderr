@@ -1,7 +1,5 @@
-error[E0451]: field `command_hash` of struct `ActuationPermit` is private
- --> tests/it/forge.rs:5:9
+error[E0451]: field `intent` of struct `ActuationPermit` is private
+ --> tests/it/forge.rs:4:53
   |
-4 |     let _forged = ActuationPermit {
-  |                   --------------- in this type
-5 |         command_hash: Digest::new([0; 32]),
-  |         ^^^^^^^^^^^^ private field
+4 |     let _forge = |intent: Intent| ActuationPermit { intent };
+  |                                                     ^^^^^^ private field

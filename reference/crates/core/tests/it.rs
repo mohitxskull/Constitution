@@ -1,6 +1,8 @@
 //! Compiler and behavior evidence for the policy boundary.
 
-use demo_core::{Digest, ErrorKind, Millimeters, SINGLE_STEP_MM_MAX, evaluate_admission};
+use demo_core::{
+    CommandId, Digest, ErrorKind, Intent, Millimeters, SINGLE_STEP_MM_MAX, evaluate_admission,
+};
 
 /// [INV-CORE-02] Only the policy may create a permit. Pin each failure separately.
 #[test]
@@ -18,10 +20,89 @@ fn permit_unauthorized_usage_rejected() {
 fn permit_boundary_enforces_limit_and_preserves_digest() {
     let digest = Digest::new([42; 32]);
     let limit = Millimeters::try_new(SINGLE_STEP_MM_MAX).expect("valid limit");
-    let approved = evaluate_admission(limit, digest).expect("inclusive limit");
-    assert_eq!(approved.consume(), digest);
+    let intent = Intent {
+        command_id: CommandId::try_new(1).expect("id"),
+        step_mm: limit,
+        command_hash: digest,
+    };
+    let approved = evaluate_admission(intent).expect("inclusive limit");
+    assert_eq!(approved.consume(), intent);
     let above = Millimeters::try_new(SINGLE_STEP_MM_MAX.checked_add(1).expect("successor"))
         .expect("first step above policy limit");
-    let denied = evaluate_admission(above, digest).expect_err("excess denied");
+    let denied = evaluate_admission(Intent {
+        step_mm: above,
+        ..intent
+    })
+    .expect_err("excess denied");
     assert_eq!(denied.kind(), ErrorKind::PolicyDenied);
+}
+
+/// [INV-CORE-04] Exercise all 20 state/event pairs against the documented transition matrix.
+#[test]
+fn lifecycle_edges_match_matrix() {
+    use LifecycleState::{Ambiguous, Completed, Dispatched, Pending, Ready};
+    use demo_core::{Effect, LifecycleEvent, LifecycleState, MonotonicNanos, transition};
+    let command_id = CommandId::try_new(9).expect("id");
+    let events = [
+        LifecycleEvent::PersistCommitted { command_id },
+        LifecycleEvent::DispatchClaimed,
+        LifecycleEvent::TransportTimeout { command_id },
+        LifecycleEvent::Confirmed,
+    ];
+    let ready = Some((Ready, Some(Effect::OfferDispatch { command_id })));
+    let sent = Some((Dispatched, None));
+    let query = Some((
+        Ambiguous,
+        Some(Effect::QueryAuthoritativeState { command_id }),
+    ));
+    let done = Some((Completed, None));
+    for (state, expected) in [
+        (Pending, [ready, None, None, None]),
+        (Ready, [None, sent, None, None]),
+        (Dispatched, [None, None, query, done]),
+        (Ambiguous, [None, None, None, done]),
+        (Completed, [None; 4]),
+    ] {
+        for (event, outcome) in events.into_iter().zip(expected) {
+            let actual = transition(state, event, MonotonicNanos::new(42));
+            match outcome {
+                Some(edge) => assert_eq!(actual, Ok(edge), "{state:?} {event:?}"),
+                None => assert_eq!(
+                    actual.expect_err("illegal edge").kind(),
+                    ErrorKind::IllegalTransition
+                ),
+            }
+        }
+    }
+}
+
+/// [INV-CORE-05] Failed claims preserve pending authority. Success consumes it once.
+#[test]
+fn lease_boundaries_preserve_pending_permit_on_rejection() {
+    use demo_core::{MonotonicNanos, WatchdogLease};
+    let start = MonotonicNanos::new(10);
+    let intent = Intent {
+        command_id: CommandId::try_new(1).expect("id"),
+        step_mm: Millimeters::default(),
+        command_hash: Digest::new([9; 32]),
+    };
+    let mut pending = Some(evaluate_admission(intent).expect("approved"));
+    assert!(WatchdogLease::confirmed(start, 0).is_err());
+    let lease = WatchdogLease::confirmed(start, 5).expect("lease");
+    for time in [9, 15, 16] {
+        assert!(
+            lease
+                .claim(MonotonicNanos::new(time), &mut pending)
+                .is_err()
+        );
+        assert!(pending.is_some());
+    }
+    let handoff = lease.claim(start, &mut pending).expect("inclusive start");
+    assert!(lease.claim(start, &mut pending).is_err());
+    assert_eq!(
+        handoff
+            .consume(MonotonicNanos::new(14))
+            .expect("last instant"),
+        intent
+    );
 }

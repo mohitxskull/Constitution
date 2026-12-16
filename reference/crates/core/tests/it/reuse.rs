@@ -1,8 +1,8 @@
-use demo_core::{Digest, Millimeters, evaluate_admission};
+use demo_core::ActuationPermit;
 
 fn main() {
-    let permit =
-        evaluate_admission(Millimeters::default(), Digest::new([0; 32])).expect("approved");
-    let _first = permit.consume();
-    let _second = permit.consume();
+    let _reuse = |permit: ActuationPermit| {
+        let _first = permit.consume();
+        let _second = permit.consume();
+    };
 }

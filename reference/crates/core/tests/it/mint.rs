@@ -4,7 +4,7 @@ mod error {
     pub use demo_core::{Error, ErrorKind};
 }
 mod id {
-    pub use demo_core::Digest;
+    pub use demo_core::{CommandId, Digest};
 }
 mod unit {
     pub use demo_core::Millimeters;
@@ -13,5 +13,5 @@ mod unit {
 mod policy;
 
 fn main() {
-    let _forged = policy::ActuationPermit::mint_internal(id::Digest::new([0; 32]));
+    let _mint = policy::ActuationPermit::mint_internal;
 }

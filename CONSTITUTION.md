@@ -500,14 +500,14 @@ fn load_manifest_inner(path: &Path) -> Result<Manifest, Error> {
 ## 5. Authority, Safety Interlocks and Capability Types
 
 ```rust
-/// Single-use proof that safety interlocks and policy approved one actuation.
+/// Single-use admission for an exact intent. Dispatch also requires a live lease.
 #[derive(Debug)]
 #[must_use = "unused capability permit drops authority without executing"]
 pub struct ActuationPermit {
-    command_hash: Digest, // private field: external modules cannot forge
+    intent: Intent, // private binding of identity, parameters and digest
 }
 // Forbidden on capability tokens: Clone, Copy, Default, Deserialize.
-// Consumed by value (`fn dispatch(permit: ActuationPermit, ...)`) so replay fails to compile.
+// Move this approval into a lease-bound handoff. The sink consumes the handoff by value.
 ```
 
 - **[AUTH-01] `[rustc][test]` Unforgeable linear capability permits:** Private fields, module-
@@ -521,7 +521,12 @@ pub struct ActuationPermit {
   at the effect boundary. Ownership alone does not prove an effect required the permit.
 - **[AUTH-02] `[review][test]` Fail-safe boot & triple-proof actuation:** Systems boot into
   `Disarmed`/`Safe`. Moving capital or energizing hardware requires (1) an active monotonic
-  watchdog lease, (2) a clear interlock, and (3) a value-consumed permit.
+  watchdog lease, (2) a clear interlock, and (3) a value-consumed permit. Bind admission
+  to the exact identity, digest and approved parameters. Compare the durable receipt against
+  that binding. Queued notifications carry no authority. Recheck the interlock and lease at
+  handoff and enforce expiry at the sink using the same monotonic clock. A renewal request
+  cannot extend a lease. Test revocation while queued, clock regression, deadline overflow,
+  exact expiry, mismatched receipts and duplicate claims.
 - **[AUTH-03] `[review][test]` Fault-containment zones & graded degradation:** Isolate blast
   radii across `Nominal -> Degraded -> SafeHold -> EmergencyHalt`. Faults in non-essential
   subsystems shed non-critical load, block new risk, and stabilize active actuators/positions —
@@ -671,6 +676,11 @@ pub fn transition(
   an explicit state machine. Document its single-writer table and `From | Event | Guard | Emitted
   Effect | To` matrix in the owning state module's `//!` header using intra-doc links, backed by
   >= 1 positive test per legal row and negative tests rejecting every illegal edge.
+  Before external handoff, a rejected step must preserve command state, unconsumed permits
+  and the existing outbox prefix. Reserve capacity before mutation or roll back the entire
+  unpublished batch. Never roll back observed time or safety revocation. Test full queues
+  and successful retries at every emitting transition. After handoff, reconcile uncertainty
+  before attempting another effect.
 - **[FSM-02] `[test]` Sealed terminals, first-class `Ambiguous`, & generation gating:** Terminal
   states emit zero effects (business retries mint a fresh record linked via `supersedes_id`).
   `Ambiguous` resolves solely via durable record + authoritative external query. Stale internal

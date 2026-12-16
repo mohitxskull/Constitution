@@ -2,6 +2,10 @@
 
 [CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
+The demonstration trusts the local composition root to supply the initial lease and sample
+monotonic time. It uses a synthetic digest and in-memory receipts. It has no external
+watchdog, authenticated renewal or crash-durable journal.
+
 ## Commands
 
 ```bash

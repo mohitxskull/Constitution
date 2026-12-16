@@ -110,3 +110,19 @@ fn ctl_rejects_world_readable_confirm_token_file_with_exit_3() {
         "insecure 0644 token file must exit 3"
     );
 }
+
+#[test]
+fn ctl_excess_step_denied_in_preview_and_execution() {
+    for preview in [true, false] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_demo-ctl"));
+        command.args(["actuator", "step", "--step-mm", "251", "--output", "json"]);
+        if preview {
+            command.arg("--dry-run");
+        }
+        let result = command.output().expect("invoke CLI");
+        assert_eq!(result.status.code(), Some(5));
+        let diagnostic = String::from_utf8(result.stdout).expect("UTF-8");
+        assert!(diagnostic.contains("PolicyDenied"), "{diagnostic}");
+        assert!(result.stderr.is_empty());
+    }
+}

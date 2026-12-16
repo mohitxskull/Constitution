@@ -91,6 +91,21 @@ impl<T> FixedArena<T> {
             .ok_or(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)))
     }
 
+    /// Borrow an occupied slot exclusively without recycling its generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::StaleHandle`] for absent or stale slots.
+    pub fn get_mut(&mut self, id: SlotId) -> Result<&mut T, Error> {
+        let stale = || Error::new(ErrorKind::StaleHandle, u64::from(id.generation));
+        let index = usize::try_from(id.index).map_err(|_| stale())?;
+        self.slots
+            .get_mut(index)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.value.as_mut())
+            .ok_or_else(stale)
+    }
+
     /// Release an occupied slot and bump its generation to invalidate existing handles.
     ///
     /// # Errors

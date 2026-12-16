@@ -34,6 +34,6 @@ pub use error::{Error, PortErrorKind};
 #[doc(inline)]
 pub use event::InboundEvent;
 #[doc(inline)]
-pub use outbox::{OutboundCommand, Outbox};
+pub use outbox::{OutboundCommand, Outbox, Vacancy};
 #[doc(inline)]
 pub use store::IntentStore;

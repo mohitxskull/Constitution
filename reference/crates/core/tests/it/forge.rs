@@ -1,7 +1,5 @@
-use demo_core::{ActuationPermit, Digest};
+use demo_core::{ActuationPermit, Intent};
 
 fn main() {
-    let _forged = ActuationPermit {
-        command_hash: Digest::new([0; 32]),
-    };
+    let _forge = |intent: Intent| ActuationPermit { intent };
 }

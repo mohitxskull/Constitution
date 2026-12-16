@@ -5,7 +5,8 @@
 //! | State | Sole Writer | Authority Source |
 //! | :--- | :--- | :--- |
 //! | [`LifecycleState::Pending`] | Admission kernel | Local validated request |
-//! | [`LifecycleState::Dispatched`] | Control engine | Durable intent commit |
+//! | [`LifecycleState::Ready`] | Control engine | Durable intent commit |
+//! | [`LifecycleState::Dispatched`] | Control engine | One-time permit handoff |
 //! | [`LifecycleState::Ambiguous`] | Control engine | Timeout / undecodable ACK |
 //! | [`LifecycleState::Completed`] | Reconciler | Authoritative external fact |
 //!
@@ -13,7 +14,8 @@
 //!
 //! | From | Event | Guard | Emitted Effect | To |
 //! | :--- | :--- | :--- | :--- | :--- |
-//! | [`LifecycleState::Pending`] | [`LifecycleEvent::PersistCommitted`] | valid permit | [`Effect::TransmitActuation`] | [`LifecycleState::Dispatched`] |
+//! | [`LifecycleState::Pending`] | [`LifecycleEvent::PersistCommitted`] | matching receipt | [`Effect::OfferDispatch`] | [`LifecycleState::Ready`] |
+//! | [`LifecycleState::Ready`] | [`LifecycleEvent::DispatchClaimed`] | live lease and permit | none | [`LifecycleState::Dispatched`] |
 //! | [`LifecycleState::Dispatched`] | [`LifecycleEvent::TransportTimeout`] | none | [`Effect::QueryAuthoritativeState`] | [`LifecycleState::Ambiguous`] |
 //! | [`LifecycleState::Dispatched`] | [`LifecycleEvent::Confirmed`] | matching id | none | [`LifecycleState::Completed`] |
 //! | [`LifecycleState::Ambiguous`] | [`LifecycleEvent::Confirmed`] | authoritative fact | none | [`LifecycleState::Completed`] |
@@ -21,14 +23,15 @@
 use crate::error::{Error, ErrorKind};
 use crate::id::CommandId;
 use crate::time::MonotonicNanos;
-use crate::unit::Millimeters;
 
 /// Closed lifecycle state for a critical actuation command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecycleState {
     /// Intent received and awaiting durable persistence.
     Pending,
-    /// Durable intent committed; actuation transmitted.
+    /// Durable intent committed, awaiting an authorized handoff.
+    Ready,
+    /// Permit handed off. The external outcome remains unknown.
     Dispatched,
     /// External outcome uncertain; awaiting authoritative reconciliation.
     Ambiguous,
@@ -43,9 +46,9 @@ pub enum LifecycleEvent {
     PersistCommitted {
         /// Command identifier being dispatched.
         command_id: CommandId,
-        /// Target physical displacement.
-        step_mm: Millimeters,
     },
+    /// The single writer is releasing authority to the adapter.
+    DispatchClaimed,
     /// Transport timed out or returned an undecodable ACK.
     TransportTimeout {
         /// Command identifier entering ambiguous state.
@@ -58,12 +61,10 @@ pub enum LifecycleEvent {
 /// Pure side-effect description emitted by [`transition`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
-    /// Transmit actuation command to external hardware bus.
-    TransmitActuation {
+    /// Notify the caller that it can request a permit.
+    OfferDispatch {
         /// Command identifier to transmit.
         command_id: CommandId,
-        /// Validated displacement magnitude.
-        step_mm: Millimeters,
     },
     /// Query external authority to reconcile an ambiguous command.
     QueryAuthoritativeState {
@@ -83,19 +84,13 @@ pub const fn transition(
     _now_mono_ns: MonotonicNanos,
 ) -> Result<(LifecycleState, Option<Effect>), Error> {
     match (state, event) {
-        (
-            LifecycleState::Pending,
-            LifecycleEvent::PersistCommitted {
-                command_id,
-                step_mm,
-            },
-        ) => Ok((
-            LifecycleState::Dispatched,
-            Some(Effect::TransmitActuation {
-                command_id,
-                step_mm,
-            }),
+        (LifecycleState::Pending, LifecycleEvent::PersistCommitted { command_id }) => Ok((
+            LifecycleState::Ready,
+            Some(Effect::OfferDispatch { command_id }),
         )),
+        (LifecycleState::Ready, LifecycleEvent::DispatchClaimed) => {
+            Ok((LifecycleState::Dispatched, None))
+        }
         (LifecycleState::Dispatched, LifecycleEvent::TransportTimeout { command_id }) => Ok((
             LifecycleState::Ambiguous,
             Some(Effect::QueryAuthoritativeState { command_id }),
@@ -105,16 +100,25 @@ pub const fn transition(
         }
         (
             LifecycleState::Pending,
-            LifecycleEvent::TransportTimeout { .. } | LifecycleEvent::Confirmed,
+            LifecycleEvent::DispatchClaimed
+            | LifecycleEvent::TransportTimeout { .. }
+            | LifecycleEvent::Confirmed,
+        )
+        | (
+            LifecycleState::Ready,
+            LifecycleEvent::PersistCommitted { .. }
+            | LifecycleEvent::TransportTimeout { .. }
+            | LifecycleEvent::Confirmed,
         )
         | (
             LifecycleState::Dispatched | LifecycleState::Ambiguous,
-            LifecycleEvent::PersistCommitted { .. },
+            LifecycleEvent::PersistCommitted { .. } | LifecycleEvent::DispatchClaimed,
         )
         | (LifecycleState::Ambiguous, LifecycleEvent::TransportTimeout { .. })
         | (
             LifecycleState::Completed,
             LifecycleEvent::PersistCommitted { .. }
+            | LifecycleEvent::DispatchClaimed
             | LifecycleEvent::TransportTimeout { .. }
             | LifecycleEvent::Confirmed,
         ) => Err(Error::new(ErrorKind::IllegalTransition, 1)),
