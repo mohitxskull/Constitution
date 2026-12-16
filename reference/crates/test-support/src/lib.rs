@@ -11,6 +11,12 @@
 //!   a single reproducible seed without ambient OS entropy.
 
 mod simulation;
+mod telemetry;
 
 #[doc(inline)]
 pub use simulation::run_seeded_simulation;
+#[doc(inline)]
+pub use telemetry::{
+    DrainSummary, EmitOutcome, OverflowPolicy, Severity, TELEMETRY_CAPACITY_MAX, TelemetryRecord,
+    TelemetryRing,
+};
