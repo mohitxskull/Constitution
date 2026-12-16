@@ -129,3 +129,27 @@ impl<T> FixedArena<T> {
         Ok(value)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_handle_never_reaches_reused_slot() {
+        let mut arena = FixedArena::with_capacity_exact(1);
+        let first = arena.insert(10_u8).expect("capacity");
+        *arena.get_mut(first).expect("live handle") = 11;
+        assert_eq!(arena.get(first).copied().map_err(|err| err.kind()), Ok(11));
+        assert_eq!(arena.remove(first), Ok(11));
+        let reused = arena.insert(20_u8).expect("released slot");
+        assert_eq!(
+            arena.get_mut(first).copied().map_err(|err| err.kind()),
+            Err(ErrorKind::StaleHandle)
+        );
+        assert_eq!(
+            arena.get_mut(reused).copied().map_err(|err| err.kind()),
+            Ok(20)
+        );
+        assert_eq!(arena.remove(reused), Ok(20));
+    }
+}

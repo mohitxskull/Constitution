@@ -21,12 +21,14 @@ fn main() -> ExitCode {
         Some("quick") => run_quick(&root),
         Some("verify") => run_verify(&root),
         Some("semantic") => assurance::run(&root),
+        Some("proofs") => run_proofs(&root),
+        Some("mutants") => run_mutants(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|ci>`",
         )),
     };
     match result {
@@ -132,9 +134,44 @@ fn run_verify(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+fn run_proofs(root: &Path) -> Result<(), Error> {
+    run_command(root, "cargo", &["kani", "-p", "demo-core"])
+}
+
+fn run_mutants(root: &Path) -> Result<(), Error> {
+    run_command(root, "cargo", &["mutants", "-p", "demo-core"])
+}
+
 fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
+    run_command(
+        root,
+        "cargo",
+        &[
+            "+nightly",
+            "miri",
+            "test",
+            "--locked",
+            "--offline",
+            "-p",
+            "demo-core",
+            "--lib",
+        ],
+    )?;
+    run_command(
+        root,
+        "cargo",
+        &[
+            "+nightly",
+            "miri",
+            "test",
+            "--locked",
+            "--offline",
+            "-p",
+            "demo-engine-control",
+        ],
+    )?;
     run_command(
         root,
         "cargo",

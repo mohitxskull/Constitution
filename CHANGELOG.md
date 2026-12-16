@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## v1.9
+- Added Kani proofs for bounded arithmetic, generational handle reuse, lease-bounded single-use claims and sealed terminal states; wired Miri for `L0`/`L2b` into the reference CI lane and mutation testing into an `xtask mutants` lane. All 60 core mutants are caught.
 - Added [STOR-06], an opt-in SQLite simulation journal, canonical SHA-256 intents and four synchronized Unix process-crash tests. Repeated requests with matching IDs and parameters report zero new effects.
 - Bound dispatch to a persisted intent and a single-use lease-backed handoff. Added failure-atomic outbox publication, a Ready lifecycle state and tests for all 20 state/event pairs. The reference event, bus, store and arming APIs changed.
 - Restricted permit creation to the policy module and added compiler controls for sibling minting, construction, cloning, defaulting and reuse.

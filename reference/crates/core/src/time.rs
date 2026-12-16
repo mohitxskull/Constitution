@@ -37,3 +37,17 @@ impl MonotonicNanos {
         self.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elapsed_saturates_and_raw_value_round_trips() {
+        let later = MonotonicNanos::new(30);
+        let earlier = MonotonicNanos::new(10);
+        assert_eq!(later.saturating_elapsed_since(earlier), 20);
+        assert_eq!(earlier.saturating_elapsed_since(later), 0);
+        assert_eq!(later.as_u64(), 30);
+    }
+}

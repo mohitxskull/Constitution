@@ -105,4 +105,35 @@ fn lease_boundaries_preserve_pending_permit_on_rejection() {
             .expect("last instant"),
         intent
     );
+
+    // A wide lease stays active while the clock is still behind the claim.
+    let early = WatchdogLease::confirmed(MonotonicNanos::new(0), 10).expect("wide lease");
+    let mut pending = Some(evaluate_admission(intent).expect("approved"));
+    let handoff = early
+        .claim(MonotonicNanos::new(5), &mut pending)
+        .expect("claim");
+    assert!(
+        handoff.consume(MonotonicNanos::new(4)).is_err(),
+        "regressed clock"
+    );
+
+    // The claim instant itself remains valid, while the exclusive lease end does not.
+    let mut pending = Some(evaluate_admission(intent).expect("approved"));
+    let handoff = early
+        .claim(MonotonicNanos::new(5), &mut pending)
+        .expect("claim");
+    assert_eq!(
+        handoff
+            .consume(MonotonicNanos::new(5))
+            .expect("same instant"),
+        intent
+    );
+    let mut pending = Some(evaluate_admission(intent).expect("approved"));
+    let handoff = early
+        .claim(MonotonicNanos::new(5), &mut pending)
+        .expect("claim");
+    assert!(
+        handoff.consume(MonotonicNanos::new(10)).is_err(),
+        "exclusive end"
+    );
 }

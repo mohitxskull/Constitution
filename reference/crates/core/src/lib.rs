@@ -44,6 +44,8 @@ pub(crate) mod error;
 pub(crate) mod id;
 pub(crate) mod lease;
 pub(crate) mod policy;
+#[cfg(kani)]
+mod proofs;
 pub(crate) mod time;
 pub(crate) mod unit;
 

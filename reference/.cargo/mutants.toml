@@ -1,0 +1,4 @@
+# Why: Kani verifies cfg(kani)-only proof code; ordinary cargo test never compiles it.
+exclude_globs = ["crates/core/src/proofs.rs"]
+# Keep transient mutation reports inside the build directory so the root stays closed.
+output = "target/mutants"

@@ -75,3 +75,18 @@ impl HsmKeyId {
         self.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hsm_key_handle_rejects_zero_and_round_trips() {
+        assert_eq!(
+            HsmKeyId::try_new(0).map_err(|err| err.kind()),
+            Err(ErrorKind::BoundExceeded)
+        );
+        let handle = HsmKeyId::try_new(7).expect("nonzero handle");
+        assert_eq!(handle.as_u32(), 7);
+    }
+}

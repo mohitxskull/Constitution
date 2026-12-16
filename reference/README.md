@@ -1,6 +1,6 @@
 # Critical-Systems Rust Reference Workspace
 
-[CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, checks domain arithmetic with Dylint and builds `demo-ctl` in release mode. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v1.9 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri on `L0`/`L2b` and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
 The demonstration trusts the local composition root to supply the initial lease and sample
 monotonic time. Storage defaults to memory. There is no external watchdog or authenticated renewal.
@@ -11,7 +11,9 @@ monotonic time. Storage defaults to memory. There is no external watchdog or aut
 cargo xtask quick    # Fast inner loop: fmt, arch-gate, clippy, unit tests
 cargo xtask verify   # Pre-commit gate: clippy, rustdoc, doctests, nextest, DST, deny, machete
 cargo xtask semantic # Dylint controls and domain lint
-cargo xtask ci       # verify + semantic + release build of demo-ctl
+cargo xtask proofs   # Kani proofs of L0 bounds, handles, leases and terminals
+cargo xtask mutants  # Mutation-test L0 (nightly lane)
+cargo xtask ci       # verify + semantic + Miri + release build of demo-ctl
 ```
 
 ## One-time provisioning from this directory

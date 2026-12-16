@@ -84,3 +84,17 @@ impl fmt::Display for Error {
 }
 
 impl core::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_exposes_bound_and_renders_remediation() {
+        let error = Error::new(ErrorKind::BoundExceeded, 10_000);
+        assert_eq!(error.bound(), 10_000);
+        let text = error.to_string();
+        assert!(text.contains("limit=10000"), "{text}");
+        assert!(text.contains("clamp at ingress"), "{text}");
+    }
+}
