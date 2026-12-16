@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 6.0 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 1.5 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
