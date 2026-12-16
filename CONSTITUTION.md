@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 3.0 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 4.0 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -41,9 +41,12 @@
 
 ### 0.1 Target critical systems and regulatory positioning
 
-- **[CHAR-01] `[review]` High-consequence software domains:** This constitution governs
-  high-consequence Rust systems where software defects cause capital loss, hardware destruction,
-  mission failure, safety hazards, or security compromise:
+- **[CHAR-01] `[review]` High-consequence software domains:** This constitution governs new
+  high-consequence Rust systems: trees whose architecture, code and evidence are authored under
+  this document from inception. Conformance is certified only for such trees; a tree that
+  predates this document is never the certification target, and in-place retrofit is not a
+  conforming use. Software defects in scope cause capital loss, hardware destruction, mission
+  failure, safety hazards, or security compromise:
   - *Financial, custody and market infrastructure:* trading and execution engines, ledgers,
     payment and clearing rails, settlement kernels, treasury and custody vaults.
   - *Defense, aerospace and autonomous systems:* flight and mission control, tactical C2,
@@ -107,17 +110,13 @@
      (never the author) actively attempts to falsify invariants, cites `[RULE-ID] path:line`,
      states the failure mode, verifies tests fail when guarded logic is removed, and certifies
      the applicable §22 decision for the declared stage.
-  4. *Clean-slate convergence:* when migrating a non-compliant codebase, never bend the target
-     architecture for smaller diffs or carry debt ratchets — extract domain specs into `L0` `//!`
-     headers and golden fixtures first, stand up `xtask`/`arch-gate`, and rebuild bottom-up
-     (`L0 -> L1 -> L2a || L2b -> L3`) in the exact §1.2 anatomy.
-- **[CHAR-08] `[review]` Four conformance stages:** Clean-slate builds and rewrites progress
-  through four verifiable milestones (Stage 0 is the pre-code baseline; zero legacy shims at any
-  stage; **only Stage 3 is deployable to production**):
-  - *Stage 0 — Envelope & Baseline:* pin the in-service revision, record deployed configurations,
-    trust boundaries and recovery dependencies, capture sanitized inputs/durable state/observed
-    outcomes as fixtures, seed `[HAZ-*]`/`[INV-*]` IDs, and write the `L0` glossary plus the config
-    schema. Exit: a reproducible baseline and a signed comparison plan ([CHAR-09]).
+- **[CHAR-08] `[review]` Four conformance stages:** New builds progress through four verifiable
+  milestones (Stage 0 is pre-code; zero legacy shims at any stage; **only Stage 3 is deployable
+  to production**):
+  - *Stage 0 — Envelope & Contract:* record planned deployment configurations, trust boundaries,
+    external effects, load limits and recovery dependencies, seed `[HAZ-*]`/`[INV-*]` IDs, and
+    write the `L0` glossary plus the config schema. Exit: a signed operating-envelope record
+    ([CHAR-09]).
   - *Stage 1 — Kernel & Gate:* `xtask` + self-tested `arch-gate`, `L0 core`, `L1 ports`, `L2b`
     concrete engines, unit + `proptest` + DST green.
   - *Stage 2 — Runtime, Persistence & Replay:* `L2a` adapters, `L3` binaries, durability tests,
@@ -126,15 +125,12 @@
     `cargo-mutants`, fuzzing, `kill -9` crash matrix, `[INV-*]` traceability audit, and
     a complete `release` run (§14.2), and independent §22 sign-off.
 
-### 0.4 Adoption and evidence of risk control
+### 0.4 New-system adoption and evidence of risk control
 
-- **[CHAR-09] `[review][test]` Establish the operating envelope first.** Identify deployed
-  configurations, trust boundaries, external effects, load limits and recovery dependencies.
-  For existing systems pin the revision in service and capture sanitized inputs, durable state
-  and observed outcomes as fixtures before migration. Compare old and proposed behavior on
-  isolated copies with external effects disabled. Explain each difference against approved
-  invariants. Unexplained differences block cutover. For new systems derive expected outcomes
-  independently from domain requirements.
+- **[CHAR-09] `[review][test]` Establish the operating envelope first.** Identify planned
+  deployment configurations, trust boundaries, external effects, load limits and recovery
+  dependencies. Derive expected outcomes independently from domain requirements and validate on
+  isolated copies with external effects disabled.
 - **[CHAR-10] `[review][test]` Trace hazards through recovery.** In the owning module's
   `//! # Invariants`, give each credible loss scenario a stable `[HAZ-<DOMAIN>-NN]` ID.
   Consider missing, duplicated, late and reordered effects and shared dependency failures.
@@ -150,13 +146,13 @@
   deadline enter `Ambiguous`. Restart from durable intent, inject a late acknowledgement
   and verify one debit, no second dispatch and reconciliation against the settlement record.
   If that record is unavailable, keep the transfer blocked and expose its status to the operator.
-- **[CHAR-12] `[review][test]` Mechanical adoption sequence:** Convert a repository in this
-  order, never skipping a stage: (0) envelope and baseline ([CHAR-09]); (1) extract `L0` domain
-  types, math and FSM from existing code with golden fixtures; (2) stand up `xtask` +
-  `arch-gate` and make the current tree pass structural checks; (3) split `L1` ports and `L2b`
-  Sans-IO engines behind `step()`; (4) add `L2a` adapters and `L3` binaries; (5) wire durability,
-  replay and CLI contracts; (6) close §14.2 lanes and §22 evidence. Each stage lands as its own
-  reviewed change with exit evidence; a later stage never weakens an earlier gate.
+- **[CHAR-12] `[review][test]` Mechanical build sequence:** Build a new system from an empty
+  repository in this order, never skipping a stage: (0) envelope and contract ([CHAR-09]);
+  (1) `L0` glossary, invariants, domain types, math and FSM; (2) `xtask` + `arch-gate` on the
+  empty skeleton; (3) `L1` ports and `L2b` Sans-IO engines behind `step()`; (4) `L2a` adapters
+  and `L3` binaries; (5) durability, replay and CLI contracts; (6) close §14.2 lanes and §22
+  evidence. Each stage lands as its own reviewed change with exit evidence; a later stage never
+  weakens an earlier gate.
 
 ### 0.5 Versioning and amendment policy
 
@@ -1439,13 +1435,6 @@ disallowed-methods = [
   Test rejection by removing a required result and by substituting a different artifact
   digest. Verify the signature and deployed inputs before activation. Any candidate change
   invalidates sign-off. Store generated evidence with the release.
-- **[GOV-05] `[review][test]` Rehearse cutover and recovery.** On isolated representative
-  state with pending effects, interrupt migration and first startup. Verify recovery within
-  declared time and data-loss budgets. Prove overlapping old and new writers cannot duplicate
-  effects. Define observable stop conditions and who can resume. Permit rollback only after
-  demonstrating the previous binary can read the resulting state and reconcile intervening
-  effects. Otherwise rehearse forward recovery under containment. Never restore a snapshot
-  without reconciling external commitments before resuming dispatch.
 - **[GOV-06] `[arch-gate][review]` Self-verifying constitution amendments:** Every amendment
   passes a mechanical integrity check before merge: rule IDs are unique and defined once, every
   rule ID and section cross-reference resolves, headings and table-of-contents anchors match, and the
@@ -1470,9 +1459,10 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 - **Build-up PRs** declare the milestone and scope implemented so far. Apply §21 change
   gates and §22 checks to that scope. Record each outstanding check, owner and target
   milestone. Keep deployment disabled. A milestone requires all §0.3 deliverables through
-  that stage. Stage 0 lands the pinned baseline, sanitized fixtures and `[HAZ-*]`/`[INV-*]`
-  seeds before structural work begins ([CHAR-08], [CHAR-12]). Existing controls cannot be
-  downgraded.
+  that stage. Stage 0 lands the signed operating envelope, `[HAZ-*]`/`[INV-*]` seeds, `L0`
+  glossary and config schema before structural work begins ([CHAR-08], [CHAR-12]). Reviewers
+  reject any conformance claim based on in-place retrofit or on a tree that predates this
+  document. Existing controls cannot be downgraded.
 - **Production PRs** require all checks in scope and the union of applicable §21 change gates.
   Review release controls in checks 1 and 25 against the proposed change.
 - **Stage 3 and deployment** require all checks in scope against the exact release candidate,
@@ -1487,9 +1477,10 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 2. **In-code specification & traceability (`[CHAR-07]`, `[DOC-01]`, `[DOC-03]`, `[VER-02]`):** do
    `core/src/lib.rs` (`//! # Glossary`), `//! # Threat Model`, `//! # Resource Budget`,
    `//! # Design Decisions`, `[INV-*]` IDs, and transition matrices pass `cargo doc --no-deps
-   --document-private-items` and `cargo test --doc`? Are baseline differences explained and
-   hazards linked to verified controls and recovery tests per `[CHAR-09]` and `[CHAR-10]`, with
-   bidirectional `[HAZ-*]`/`[INV-*]` traceability machine-checked per `[DOC-03]`?
+   --document-private-items` and `cargo test --doc`? Are deviations from the signed operating
+   envelope explained and hazards linked to verified controls and recovery tests per `[CHAR-09]`
+   and `[CHAR-10]`, with bidirectional `[HAZ-*]`/`[INV-*]` traceability machine-checked per
+   `[DOC-03]`?
 3. **Closed-world anatomy, zero external docs & zero `mod.rs` (`[ARCH-06]`, `[MOD-01]`):** do
    root entries match §1.2 (`README.md <= 50` lines, zero `docs/`, zero subcrate `.md`), with
    layer skeletons, native artifacts confined to declared directories with zero
@@ -1571,4 +1562,4 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
     *why* with valid `[`intra::doc`]` links and zero meta-comments, matching `core` `//! # Glossary`?
 25. **Independent sign-off (`[GOV-01]`, `[CHAR-07]`):** has an independent reviewer verified
     every item above with fresh gate evidence and confirmed predictable placement for a new
-    engineer? Are cutover and recovery tested per `[GOV-05]`?
+    engineer?

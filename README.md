@@ -1,10 +1,10 @@
 # Critical-Systems Rust Codebase Constitution
 
-[CONSTITUTION.md](./CONSTITUTION.md) v3.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri, public-API and coverage checks, a fuzz smoke run and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v4.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri, public-API and coverage checks, a fuzz smoke run and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
-## Start adoption
+## Start a new system
 
-Copy `CONSTITUTION.md` into your repository root and bind coding agents automatically via `AGENTS.md`:
+This standard certifies new systems only; in-place retrofit is not a conforming use. Copy `CONSTITUTION.md` into a new repository root and bind coding agents automatically via `AGENTS.md`:
 
 ```bash
 cp /path/to/CONSTITUTION.md ./CONSTITUTION.md
