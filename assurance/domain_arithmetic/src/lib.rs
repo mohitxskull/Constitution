@@ -37,6 +37,16 @@ impl<'tcx> LateLintPass<'tcx> for DomainArithmetic {
             lang.mul_trait(),
             lang.div_trait(),
             lang.rem_trait(),
+            lang.neg_trait(),
+            lang.shl_trait(),
+            lang.shr_trait(),
+            lang.add_assign_trait(),
+            lang.sub_assign_trait(),
+            lang.mul_assign_trait(),
+            lang.div_assign_trait(),
+            lang.rem_assign_trait(),
+            lang.shl_assign_trait(),
+            lang.shr_assign_trait(),
         ]
         .contains(&Some(id))
         {
