@@ -16,7 +16,9 @@
 
 mod audit;
 mod codec;
+mod custody;
 mod driver;
+mod witness;
 
 #[cfg(test)]
 mod tests;
@@ -24,3 +26,4 @@ mod tests;
 pub use audit::AuditKey;
 pub use codec::FlightAction;
 pub use driver::{FlightConfig, FlightLog, FlightSession};
+pub use witness::{AuditWitness, WitnessRecord};

@@ -1,7 +1,7 @@
 //! `[INV-FLIGHT-01..03]` Exact action round-trip, append-only rows, keyed audit
 //! chain and sealed reads.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use demo_core::{CommandId, Digest, Intent, Millimeters, MonotonicNanos};
 use demo_ports::{InboundEvent, PortErrorKind};
@@ -16,7 +16,7 @@ use crate::schema::{
 
 use super::audit::ENTRY_DOMAIN;
 use super::codec::{decode_action, encode_action};
-use super::{AuditKey, FlightAction, FlightConfig, FlightLog};
+use super::{AuditKey, AuditWitness, FlightAction, FlightConfig, FlightLog};
 
 const IMMUTABLE_AUDIT: &str = "CREATE TRIGGER immutable_audit BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'immutable'); END;";
 const RETAIN_AUDIT: &str = "CREATE TRIGGER retain_audit BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'immutable'); END;";
@@ -82,6 +82,155 @@ fn tamper(source: &Path, target: &Path, sql: &str) {
         .expect("db")
         .execute_batch(sql)
         .expect("tamper");
+}
+
+fn anchored(dir: &Path) -> (PathBuf, PathBuf, AuditKey) {
+    let path = dir.join("flight.db");
+    let witness_path = dir.join("witness.bin");
+    let key = key();
+    let witness = AuditWitness::create(&witness_path).expect("witness");
+    let mut log = FlightLog::create_with_witness(&path, config(), witness).expect("create");
+    for action in actions() {
+        log.append(action, &key).expect("append");
+    }
+    log.seal(SEAL, &key).expect("seal");
+    log.close().expect("close");
+    (path, witness_path, key)
+}
+
+fn tamper_witness(path: &Path, change: impl FnOnce(&mut Vec<u8>)) {
+    let mut bytes = std::fs::read(path).expect("read witness");
+    change(&mut bytes);
+    std::fs::write(path, bytes).expect("write witness");
+}
+
+/// [MEM-11] Explicit close reports success and keeps the sealed session readable.
+#[test]
+fn close_persists_sealed_session_and_consumes_the_handle() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let key = key();
+    let mut log = FlightLog::create(&path, config()).expect("create");
+    log.append(actions().into_iter().next().expect("action"), &key)
+        .expect("append");
+    log.seal(SEAL, &key).expect("seal");
+    log.close().expect("close");
+    let session = FlightLog::open(&path, &key).expect("reopen");
+    assert_eq!(session.sealed_state(), SEAL);
+}
+
+/// [WIRE-05] The external witness anchors the sealed checkpoint.
+#[test]
+fn witness_anchors_the_sealed_checkpoint() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored(dir.path());
+    let witness = AuditWitness::open(&witness_path).expect("witness");
+    let record = witness.latest().expect("latest").expect("record");
+    assert_eq!(record.sequence(), 7, "six actions plus seal");
+    let session = FlightLog::open_with_witness(&path, &key, &witness).expect("anchored open");
+    assert_eq!(session.actions(), actions());
+    FlightLog::open(&path, &key).expect("plain open ignores the witness");
+}
+
+/// [WIRE-05] A truncated or malformed witness tail is never trusted.
+#[test]
+fn witness_rejects_truncated_or_malformed_tail() {
+    for (label, truncate, corrupt) in [("truncated", true, false), ("malformed", false, true)] {
+        let dir = tempfile::tempdir().expect("dir");
+        let (path, witness_path, key) = anchored(dir.path());
+        tamper_witness(&witness_path, |bytes| {
+            if truncate {
+                bytes.pop();
+            }
+            if corrupt {
+                for byte in bytes.iter_mut().take(8) {
+                    *byte = 0;
+                }
+            }
+        });
+        let witness = AuditWitness::open(&witness_path).expect("witness");
+        assert!(witness.latest().is_err(), "{label}");
+        assert!(
+            FlightLog::open_with_witness(&path, &key, &witness).is_err(),
+            "{label}"
+        );
+    }
+}
+
+/// [WIRE-05] Rollback and over-advance of the witness are rejected.
+#[test]
+fn witness_rollback_and_ahead_are_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored(dir.path());
+    std::fs::write(&witness_path, b"").expect("rollback");
+    let mut witness = AuditWitness::open(&witness_path).expect("witness");
+    witness.anchor(1, &[0; 32], &[0; 32]).expect("older record");
+    assert!(FlightLog::open_with_witness(&path, &key, &witness).is_err());
+
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored(dir.path());
+    let mut witness = AuditWitness::open(&witness_path).expect("witness");
+    witness.anchor(8, &[0; 32], &[0; 32]).expect("ahead record");
+    assert!(FlightLog::open_with_witness(&path, &key, &witness).is_err());
+}
+
+/// [WIRE-05] A witness MAC mismatch and a missing witness are rejected.
+#[test]
+fn witness_mac_mismatch_and_missing_file_are_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (path, witness_path, key) = anchored(dir.path());
+    tamper_witness(&witness_path, |bytes| {
+        if let Some(byte) = bytes.get_mut(40) {
+            *byte = !*byte;
+        }
+    });
+    let witness = AuditWitness::open(&witness_path).expect("witness");
+    assert!(FlightLog::open_with_witness(&path, &key, &witness).is_err());
+    std::fs::remove_file(&witness_path).expect("remove witness");
+    assert!(witness.latest().is_err());
+    assert!(FlightLog::open_with_witness(&path, &key, &witness).is_err());
+}
+
+/// [WIRE-05] Witness files are owner-only regular files, never symlinks.
+#[cfg(unix)]
+#[test]
+fn witness_rejects_insecure_permissions_and_symlinks() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("witness.bin");
+    AuditWitness::create(&path).expect("create");
+    let mode = std::fs::metadata(&path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("mode");
+    assert!(AuditWitness::open(&path).is_err());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    let link = dir.path().join("link.bin");
+    std::os::unix::fs::symlink(&path, &link).expect("symlink");
+    assert!(AuditWitness::open(&link).is_err());
+}
+
+/// [WIRE-05] A failed witness append leaves a committed but unanchored checkpoint.
+#[test]
+fn seal_reports_unanchored_checkpoint() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let witness_path = dir.path().join("witness.bin");
+    let witness = AuditWitness::create(&witness_path).expect("witness");
+    let key = key();
+    let mut log = FlightLog::create_with_witness(&path, config(), witness).expect("create");
+    log.append(actions().into_iter().next().expect("action"), &key)
+        .expect("append");
+    std::fs::remove_file(&witness_path).expect("remove witness");
+    let error = log.seal(SEAL, &key).expect_err("unanchored");
+    assert_eq!(error.kind(), PortErrorKind::Ambiguous);
+    assert_eq!(error.code(), 109);
+    drop(log);
+    FlightLog::open(&path, &key).expect("checkpoint committed");
 }
 
 /// [INV-FLIGHT-02] A session replays only after exactly one terminal seal.
@@ -158,16 +307,16 @@ fn malformed_or_incomplete_journals_are_rejected() {
         let path = dir.path().join(format!("{label}.db"));
         let log = FlightLog::create(&path, config()).expect("create");
         let result = match sequence {
-            Some(sequence) => log.0.execute(
+            Some(sequence) => log.connection.execute(
                 "INSERT INTO actions(sequence,payload) VALUES(?1,?2)",
                 rusqlite::params![sequence, payload],
             ),
             None => log
-                .0
+                .connection
                 .execute("INSERT INTO actions(payload) VALUES(?1)", [payload]),
         };
         result.expect("inject malformed record");
-        log.0
+        log.connection
             .execute("INSERT INTO seal(singleton,state) VALUES(1,?1)", [SEAL])
             .expect("seal");
         assert!(FlightLog::open(&path, &key()).is_err(), "{label}");
@@ -194,10 +343,10 @@ fn recorded_rows_are_append_only() {
         "DELETE FROM checkpoint",
         "UPDATE checkpoint SET mac=zeroblob(32)",
     ] {
-        assert!(log.0.execute(sql, []).is_err(), "{sql}");
+        assert!(log.connection.execute(sql, []).is_err(), "{sql}");
     }
     assert!(
-        log.0
+        log.connection
             .execute(
                 "INSERT INTO audit(sequence,prev_hash,entry_hash,payload,mac) \
                  VALUES(99,zeroblob(32),zeroblob(32),zeroblob(1),zeroblob(32))",

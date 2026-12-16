@@ -6,11 +6,12 @@ use demo_core::MonotonicNanos;
 use demo_ports::Error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
-use crate::error::{ALREADY_SEALED, INVALID, UNSEALED, storage};
+use crate::error::{ALREADY_SEALED, INVALID, UNANCHORED, UNSEALED, storage};
 use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS};
 
 use super::audit::{self, AuditKey};
 use super::codec::{FlightAction, decode_action, encode_action};
+use super::witness::AuditWitness;
 
 /// Record the fixed bounds of a new flight session.
 const SESSION_INSERT: &str = include_str!("../../sql/flight_session_insert.sql");
@@ -103,15 +104,43 @@ impl FlightSession {
 
 /// Single-writer append-only recorder for one session.
 #[derive(Debug)]
-pub struct FlightLog(pub(super) Connection);
+pub struct FlightLog {
+    pub(super) connection: Connection,
+    witness: Option<AuditWitness>,
+}
 
 impl FlightLog {
-    /// Create a new journal. Existing databases are never reused or truncated.
+    /// Create a new journal without an external witness.
+    ///
+    /// Existing databases are never reused or truncated. The sealed checkpoint is
+    /// verified only against its local HMAC; see [`FlightLog::create_with_witness`]
+    /// for external anchoring.
     ///
     /// # Errors
     ///
     /// Rejects an existing, incompatible or inaccessible database.
     pub fn create(path: &Path, config: FlightConfig) -> Result<Self, Error> {
+        Self::create_inner(path, config, None)
+    }
+
+    /// Create a new journal that anchors its checkpoint in `witness` on seal.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an existing, incompatible or inaccessible database.
+    pub fn create_with_witness(
+        path: &Path,
+        config: FlightConfig,
+        witness: AuditWitness,
+    ) -> Result<Self, Error> {
+        Self::create_inner(path, config, Some(witness))
+    }
+
+    fn create_inner(
+        path: &Path,
+        config: FlightConfig,
+        witness: Option<AuditWitness>,
+    ) -> Result<Self, Error> {
         let mut connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -138,7 +167,26 @@ impl FlightLog {
                 ],
             )
             .map_err(|err| storage(&err))?;
-        Ok(Self(connection))
+        Ok(Self {
+            connection,
+            witness,
+        })
+    }
+
+    /// Consume the log and close its database connection.
+    ///
+    /// `Drop` remains the fail-safe fallback but cannot report a close error.
+    ///
+    /// # Errors
+    ///
+    /// Returns the storage [`Error`] if `SQLite` fails to close the connection.
+    pub fn close(self) -> Result<(), Error> {
+        let Self {
+            connection,
+            witness,
+        } = self;
+        drop(witness);
+        connection.close().map_err(|(_, err)| storage(&err))
     }
 
     /// Append one action durably. Appends after the seal are rejected by schema.
@@ -149,7 +197,7 @@ impl FlightLog {
     pub fn append(&mut self, action: FlightAction, key: &AuditKey) -> Result<(), Error> {
         let payload = encode_action(action);
         let tx = self
-            .0
+            .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| storage(&err))?;
         tx.execute(ACTION_INSERT, [payload.as_slice()])
@@ -161,31 +209,73 @@ impl FlightLog {
 
     /// Seal the session with its canonical final state. Only one seal is possible.
     ///
+    /// When the log was created with a witness, the committed checkpoint is anchored
+    /// afterwards. An anchoring failure returns [`UNANCHORED`]: the checkpoint is
+    /// already committed and must be reconciled with the witness before retrying.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error`] if already sealed or the state is empty/oversized.
+    /// Returns [`Error`] if already sealed, the state is empty/oversized, or the
+    /// checkpoint committed but could not be anchored.
     pub fn seal(&mut self, state: &[u8], key: &AuditKey) -> Result<(), Error> {
         let length = i64::try_from(state.len()).map_err(|_| INVALID)?;
         if !(15..=i64::from(u32::MAX)).contains(&length) {
             return Err(INVALID);
         }
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| storage(&err))?;
-        tx.execute(SEAL_INSERT, [state])
-            .map_err(|err| terminal(&err))?;
-        audit::append_seal(&tx, state, key)?;
-        tx.commit().map_err(|err| storage(&err))
+        let checkpoint = {
+            let tx = self
+                .connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|err| storage(&err))?;
+            tx.execute(SEAL_INSERT, [state])
+                .map_err(|err| terminal(&err))?;
+            let checkpoint = audit::append_seal(&tx, state, key)?;
+            tx.commit().map_err(|err| storage(&err))?;
+            checkpoint
+        };
+        if let Some(witness) = self.witness.as_mut() {
+            witness
+                .anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)
+                .map_err(|_| UNANCHORED)?;
+        }
+        Ok(())
     }
 
     /// Verify and read one sealed journal, applying forward migrations first.
+    ///
+    /// No external witness is consulted: the checkpoint is verified only against its
+    /// local HMAC. See [`FlightLog::open_with_witness`] for external anchoring.
     ///
     /// # Errors
     ///
     /// Rejects incompatible schemas, gaps, malformed actions, a missing seal or
     /// audit chain, and any MAC or checkpoint mismatch.
     pub fn open(path: &Path, key: &AuditKey) -> Result<FlightSession, Error> {
+        Self::open_inner(path, key, None)
+    }
+
+    /// Verify and read one sealed journal and require the external witness to match.
+    ///
+    /// The witness's latest record must equal the database checkpoint exactly
+    /// (sequence, entry hash and MAC). Missing, rolled-back, ahead or mismatched
+    /// witnesses are rejected.
+    ///
+    /// # Errors
+    ///
+    /// Rejects everything [`FlightLog::open`] rejects, plus any witness divergence.
+    pub fn open_with_witness(
+        path: &Path,
+        key: &AuditKey,
+        witness: &AuditWitness,
+    ) -> Result<FlightSession, Error> {
+        Self::open_inner(path, key, Some(witness))
+    }
+
+    fn open_inner(
+        path: &Path,
+        key: &AuditKey,
+        witness: Option<&AuditWitness>,
+    ) -> Result<FlightSession, Error> {
         let mut connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -207,7 +297,13 @@ impl FlightLog {
             .optional()
             .map_err(|err| storage(&err))?;
         let sealed_state = sealed_state.ok_or(UNSEALED)?;
-        audit::verify(&connection, &actions, &sealed_state, key)?;
+        let checkpoint = audit::verify(&connection, &actions, &sealed_state, key)?;
+        if let Some(witness) = witness {
+            let record = witness.latest()?.ok_or(INVALID)?;
+            if !checkpoint.matches(&record)? {
+                return Err(INVALID);
+            }
+        }
         Ok(FlightSession {
             config,
             actions,

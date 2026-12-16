@@ -22,6 +22,8 @@ use zeroize::Zeroizing;
 use crate::error::{INVALID, storage};
 
 use super::codec::{FlightAction, encode_action};
+use super::custody::owner_only_regular;
+use super::witness::WitnessRecord;
 
 /// Domain separator for audit entries.
 pub(super) const ENTRY_DOMAIN: &[u8] = b"constitution/flight/audit/v1\0";
@@ -68,18 +70,7 @@ impl AuditKey {
     ///
     /// Returns [`Error`] if the file is missing, unsafe, unreadable or the wrong length.
     pub fn from_file(path: &Path) -> Result<Self, Error> {
-        let metadata = path.symlink_metadata().map_err(|_| INVALID)?;
-        if !metadata.file_type().is_file() {
-            return Err(INVALID);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = metadata.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
-                return Err(INVALID);
-            }
-        }
+        owner_only_regular(path)?;
         let mut file = File::open(path).map_err(|_| INVALID)?;
         let mut bytes = Zeroizing::new([0_u8; HASH_BYTES]);
         file.read_exact(bytes.as_mut_slice()).map_err(|_| INVALID)?;
@@ -129,6 +120,23 @@ struct AuditRow {
     mac: Vec<u8>,
 }
 
+/// One sealed checkpoint binding the final audit entry.
+pub(super) struct Checkpoint {
+    pub(super) sequence: i64,
+    pub(super) entry_hash: [u8; HASH_BYTES],
+    pub(super) mac: [u8; HASH_BYTES],
+}
+
+impl Checkpoint {
+    /// Constant-time comparison with one external witness record.
+    pub(super) fn matches(&self, record: &WitnessRecord) -> Result<bool, Error> {
+        let sequence = u64::try_from(self.sequence).map_err(|_| INVALID)?;
+        Ok(record.sequence() == sequence
+            && digest_eq(&record.entry_hash(), &self.entry_hash)
+            && digest_eq(&record.mac(), &self.mac))
+    }
+}
+
 /// Append the audit entry for one action and bind it to the action sequence.
 pub(super) fn append_action(
     connection: &Connection,
@@ -149,7 +157,7 @@ pub(super) fn append_seal(
     connection: &Connection,
     payload: &[u8],
     key: &AuditKey,
-) -> Result<(), Error> {
+) -> Result<Checkpoint, Error> {
     let (sequence, previous) = next(connection)?;
     let entry_hash = append(connection, sequence, &previous, payload, key)?;
     append_checkpoint(connection, sequence, &entry_hash, key)
@@ -197,7 +205,7 @@ fn append_checkpoint(
     sequence: i64,
     entry_hash: &[u8; HASH_BYTES],
     key: &AuditKey,
-) -> Result<(), Error> {
+) -> Result<Checkpoint, Error> {
     let sequence_bytes = u64::try_from(sequence).map_err(|_| INVALID)?.to_be_bytes();
     let mac = key.tag(&[CHECKPOINT_DOMAIN, &sequence_bytes, entry_hash])?;
     connection
@@ -206,7 +214,11 @@ fn append_checkpoint(
             params![sequence, entry_hash.as_slice(), mac.as_slice()],
         )
         .map_err(|err| storage(&err))?;
-    Ok(())
+    Ok(Checkpoint {
+        sequence,
+        entry_hash: *entry_hash,
+        mac,
+    })
 }
 
 /// Verify the audit chain against the recorded actions and sealed state.
@@ -215,7 +227,7 @@ pub(super) fn verify(
     actions: &[FlightAction],
     sealed_state: &[u8],
     key: &AuditKey,
-) -> Result<(), Error> {
+) -> Result<Checkpoint, Error> {
     let rows = read(connection)?;
     if rows.len() != actions.len().checked_add(1).ok_or(INVALID)? {
         return Err(INVALID);
@@ -292,7 +304,7 @@ fn verify_checkpoint(
     last: &AuditRow,
     entry_hash: &[u8; HASH_BYTES],
     key: &AuditKey,
-) -> Result<(), Error> {
+) -> Result<Checkpoint, Error> {
     let checkpoint: Option<(i64, Vec<u8>, Vec<u8>)> = connection
         .query_row(CHECKPOINT_LATEST, [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -307,8 +319,14 @@ fn verify_checkpoint(
     if !digest_eq(&stored_hash, entry_hash) {
         return Err(INVALID);
     }
+    let mac = fixed(&mac)?;
     let sequence_bytes = u64::try_from(sequence).map_err(|_| INVALID)?.to_be_bytes();
-    key.verify(&[CHECKPOINT_DOMAIN, &sequence_bytes, &stored_hash], &mac)
+    key.verify(&[CHECKPOINT_DOMAIN, &sequence_bytes, &stored_hash], &mac)?;
+    Ok(Checkpoint {
+        sequence,
+        entry_hash: stored_hash,
+        mac,
+    })
 }
 
 fn hash_entry(sequence: u64, previous: &[u8; HASH_BYTES], payload: &[u8]) -> [u8; HASH_BYTES] {

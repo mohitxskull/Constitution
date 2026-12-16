@@ -57,6 +57,18 @@ fn journal_requires_exact_intents_and_retains_history() {
     assert_eq!(reopened.recover(intent), Ok(Recovery::Applied));
 }
 
+/// [MEM-11] Explicit close consumes the handle after committed rows are durable.
+#[test]
+fn close_persists_committed_rows_and_consumes_the_handle() {
+    let dir = tempfile::tempdir().expect("directory");
+    let path = dir.path().join("journal.db");
+    let mut db = Journal::open(&path).expect("database");
+    db.persist_intent(sample()).expect("persist");
+    db.close().expect("close");
+    let db = Journal::open(&path).expect("reopen");
+    assert_eq!(db.recover(sample()), Ok(Recovery::Pending));
+}
+
 #[test]
 fn journal_rejects_unrelated_database_and_unknown_version() {
     let dir = tempfile::tempdir().expect("directory");

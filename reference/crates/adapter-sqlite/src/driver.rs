@@ -38,6 +38,17 @@ impl Journal {
         Ok(Self(db))
     }
 
+    /// Consume the journal and close its database connection.
+    ///
+    /// `Drop` remains the fail-safe fallback but cannot report a close error.
+    ///
+    /// # Errors
+    ///
+    /// Returns the storage [`Error`] if `SQLite` fails to close the connection.
+    pub fn close(self) -> Result<(), Error> {
+        self.0.close().map_err(|(_, err)| storage(&err))
+    }
+
     /// Resolve an exact request without repeating a committed effect.
     ///
     /// # Errors
