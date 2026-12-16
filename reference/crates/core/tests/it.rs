@@ -15,6 +15,13 @@ fn permit_unauthorized_usage_rejected() {
     cases.compile_fail("tests/it/reuse.rs");
 }
 
+/// [INV-CORE-06] A wall timestamp cannot be compared with a local monotonic timestamp.
+#[test]
+fn clock_domains_reject_cross_domain_comparison() {
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/it/clock_domains.rs");
+}
+
 /// [INV-CORE-02] Admission preserves the exact digest through single consumption.
 #[test]
 fn permit_boundary_enforces_limit_and_preserves_digest() {

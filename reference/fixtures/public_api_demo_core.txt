@@ -310,6 +310,89 @@ impl core::marker::Unpin for demo_core::MonotonicNanos
 impl core::marker::UnsafeUnpin for demo_core::MonotonicNanos
 impl core::panic::unwind_safe::RefUnwindSafe for demo_core::MonotonicNanos
 impl core::panic::unwind_safe::UnwindSafe for demo_core::MonotonicNanos
+pub struct demo_core::MonotonicStamp
+impl demo_core::MonotonicStamp
+pub const fn demo_core::MonotonicStamp::nanos(self) -> demo_core::MonotonicNanos
+pub const fn demo_core::MonotonicStamp::new(demo_core::MonotonicNanos, demo_core::SequenceId) -> Self
+pub const fn demo_core::MonotonicStamp::sequence(self) -> demo_core::SequenceId
+impl core::clone::Clone for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::clone(&self) -> demo_core::MonotonicStamp
+impl core::cmp::Eq for demo_core::MonotonicStamp
+impl core::cmp::Ord for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::eq(&self, &demo_core::MonotonicStamp) -> bool
+impl core::cmp::PartialOrd for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::MonotonicStamp
+pub fn demo_core::MonotonicStamp::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::MonotonicStamp
+impl core::marker::StructuralPartialEq for demo_core::MonotonicStamp
+impl core::marker::Freeze for demo_core::MonotonicStamp
+impl core::marker::Send for demo_core::MonotonicStamp
+impl core::marker::Sync for demo_core::MonotonicStamp
+impl core::marker::Unpin for demo_core::MonotonicStamp
+impl core::marker::UnsafeUnpin for demo_core::MonotonicStamp
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::MonotonicStamp
+impl core::panic::unwind_safe::UnwindSafe for demo_core::MonotonicStamp
+pub struct demo_core::RemoteNanos(_)
+impl demo_core::RemoteNanos
+pub const fn demo_core::RemoteNanos::as_u64(self) -> u64
+pub const fn demo_core::RemoteNanos::from_nanos(u64) -> Self
+pub fn demo_core::RemoteNanos::try_new(u64, u32) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::clone(&self) -> demo_core::RemoteNanos
+impl core::cmp::Eq for demo_core::RemoteNanos
+impl core::cmp::Ord for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::cmp(&self, &demo_core::RemoteNanos) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::eq(&self, &demo_core::RemoteNanos) -> bool
+impl core::cmp::PartialOrd for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::partial_cmp(&self, &demo_core::RemoteNanos) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::default() -> demo_core::RemoteNanos
+impl core::fmt::Debug for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::RemoteNanos
+pub fn demo_core::RemoteNanos::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::RemoteNanos
+impl core::marker::StructuralPartialEq for demo_core::RemoteNanos
+impl core::marker::Freeze for demo_core::RemoteNanos
+impl core::marker::Send for demo_core::RemoteNanos
+impl core::marker::Sync for demo_core::RemoteNanos
+impl core::marker::Unpin for demo_core::RemoteNanos
+impl core::marker::UnsafeUnpin for demo_core::RemoteNanos
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::RemoteNanos
+impl core::panic::unwind_safe::UnwindSafe for demo_core::RemoteNanos
+pub struct demo_core::SequenceId(_)
+impl demo_core::SequenceId
+pub const fn demo_core::SequenceId::as_u64(self) -> u64
+pub const fn demo_core::SequenceId::checked_successor(self) -> core::result::Result<Self, demo_core::Error>
+pub const fn demo_core::SequenceId::try_new(u64) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::SequenceId
+pub fn demo_core::SequenceId::clone(&self) -> demo_core::SequenceId
+impl core::cmp::Eq for demo_core::SequenceId
+impl core::cmp::Ord for demo_core::SequenceId
+pub fn demo_core::SequenceId::cmp(&self, &demo_core::SequenceId) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::SequenceId
+pub fn demo_core::SequenceId::eq(&self, &demo_core::SequenceId) -> bool
+impl core::cmp::PartialOrd for demo_core::SequenceId
+pub fn demo_core::SequenceId::partial_cmp(&self, &demo_core::SequenceId) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for demo_core::SequenceId
+pub fn demo_core::SequenceId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::SequenceId
+pub fn demo_core::SequenceId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::SequenceId
+impl core::marker::StructuralPartialEq for demo_core::SequenceId
+impl core::marker::Freeze for demo_core::SequenceId
+impl core::marker::Send for demo_core::SequenceId
+impl core::marker::Sync for demo_core::SequenceId
+impl core::marker::Unpin for demo_core::SequenceId
+impl core::marker::UnsafeUnpin for demo_core::SequenceId
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::SequenceId
+impl core::panic::unwind_safe::UnwindSafe for demo_core::SequenceId
 pub struct demo_core::SlotId
 impl core::clone::Clone for demo_core::SlotId
 pub fn demo_core::SlotId::clone(&self) -> demo_core::SlotId
@@ -333,6 +416,35 @@ impl core::marker::Unpin for demo_core::SlotId
 impl core::marker::UnsafeUnpin for demo_core::SlotId
 impl core::panic::unwind_safe::RefUnwindSafe for demo_core::SlotId
 impl core::panic::unwind_safe::UnwindSafe for demo_core::SlotId
+pub struct demo_core::WallNanos(_)
+impl demo_core::WallNanos
+pub const fn demo_core::WallNanos::as_u64(self) -> u64
+pub const fn demo_core::WallNanos::from_nanos(u64) -> Self
+pub fn demo_core::WallNanos::try_new(u64, u32) -> core::result::Result<Self, demo_core::Error>
+impl core::clone::Clone for demo_core::WallNanos
+pub fn demo_core::WallNanos::clone(&self) -> demo_core::WallNanos
+impl core::cmp::Eq for demo_core::WallNanos
+impl core::cmp::Ord for demo_core::WallNanos
+pub fn demo_core::WallNanos::cmp(&self, &demo_core::WallNanos) -> core::cmp::Ordering
+impl core::cmp::PartialEq for demo_core::WallNanos
+pub fn demo_core::WallNanos::eq(&self, &demo_core::WallNanos) -> bool
+impl core::cmp::PartialOrd for demo_core::WallNanos
+pub fn demo_core::WallNanos::partial_cmp(&self, &demo_core::WallNanos) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for demo_core::WallNanos
+pub fn demo_core::WallNanos::default() -> demo_core::WallNanos
+impl core::fmt::Debug for demo_core::WallNanos
+pub fn demo_core::WallNanos::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for demo_core::WallNanos
+pub fn demo_core::WallNanos::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for demo_core::WallNanos
+impl core::marker::StructuralPartialEq for demo_core::WallNanos
+impl core::marker::Freeze for demo_core::WallNanos
+impl core::marker::Send for demo_core::WallNanos
+impl core::marker::Sync for demo_core::WallNanos
+impl core::marker::Unpin for demo_core::WallNanos
+impl core::marker::UnsafeUnpin for demo_core::WallNanos
+impl core::panic::unwind_safe::RefUnwindSafe for demo_core::WallNanos
+impl core::panic::unwind_safe::UnwindSafe for demo_core::WallNanos
 pub struct demo_core::WatchdogLease
 impl demo_core::WatchdogLease
 pub fn demo_core::WatchdogLease::active(&self, demo_core::MonotonicNanos) -> bool

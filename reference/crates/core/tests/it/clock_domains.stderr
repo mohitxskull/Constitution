@@ -1,0 +1,5 @@
+error[E0308]: mismatched types
+ --> tests/it/clock_domains.rs:5:40
+  |
+5 |     assert_eq!(MonotonicNanos::new(1), wall);
+  |                                        ^^^^ expected `MonotonicNanos`, found `WallNanos`

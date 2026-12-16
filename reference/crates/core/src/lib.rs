@@ -17,6 +17,8 @@
 //! - `[INV-CORE-02]`: [`ActuationPermit`] cannot be cloned, copied, or forged outside [`policy`].
 //! - `[INV-CORE-03]`: [`HsmKeyId`] isolates `L0` from raw secret bytes; volatile zeroization lives in `L2a`.
 //! - `[INV-CORE-04]`: [`LifecycleState`] terminal states emit zero further effects.
+//! - `[INV-CORE-06]`: Clock domains stay distinct; only [`MonotonicStamp`] orders same-origin
+//!   events, and sequence exhaustion never wraps.
 //!
 //! # Threat Model
 //!
@@ -65,6 +67,6 @@ pub use policy::{
     evaluate_admission,
 };
 #[doc(inline)]
-pub use time::MonotonicNanos;
+pub use time::{MonotonicNanos, MonotonicStamp, RemoteNanos, SequenceId, WallNanos};
 #[doc(inline)]
 pub use unit::{Millimeters, TRAVEL_MM_MAX};
