@@ -12,6 +12,8 @@ mod manifest;
 mod sbom;
 mod signing;
 
+pub(crate) mod api;
+
 #[cfg(test)]
 mod tests;
 

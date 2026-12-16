@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::error::Error;
 
 /// Forbidden weasel/OOP tokens in file, directory and identifier names (`[NAM-01]`).
-pub(super) const BANNED_NAME_TOKENS: &[&str] = &[
+pub(crate) const BANNED_NAME_TOKENS: &[&str] = &[
     "util",
     "utils",
     "helper",

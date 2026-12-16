@@ -3,6 +3,7 @@
 mod assurance;
 mod conformance;
 mod error;
+mod foundation;
 mod gate;
 mod hardening;
 mod native;
@@ -43,18 +44,19 @@ fn main() -> ExitCode {
         Some("fuzz") => run_fuzz(&root, false),
         Some("fuzz-long") => run_fuzz(&root, true),
         Some("nightly") => run_nightly(&root),
-        Some("public-api") => run_public_api(&root),
+        Some("public-api") => release::api::check(&root),
         Some("coverage") => run_coverage(&root),
         Some("reproducible") => run_reproducible(&root),
         Some("release-manifest") => release::run(&root),
         Some("release-sign") => release::sign(&rest),
         Some("release-verify") => release::verify(&rest),
+        Some("new") => foundation::run(&root, &rest),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|release-manifest|release-sign|release-verify|nightly|ci>`",
+            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|release-manifest|release-sign|release-verify|new|nightly|ci>`",
         )),
     };
     match result {
@@ -219,51 +221,6 @@ fn run_fuzz(root: &Path, sustained: bool) -> Result<(), Error> {
     )
 }
 
-fn api_error(package: &str, detail: &str) -> Error {
-    Error::new(
-        ErrorKind::CommandFailed,
-        "EXT-02",
-        format!("public API check for `{package}` failed: {detail}"),
-        "install cargo-public-api and keep the offline toolchain available",
-    )
-}
-
-fn run_public_api(root: &Path) -> Result<(), Error> {
-    let packages = [
-        ("demo-core", "public_api_demo_core.txt"),
-        ("demo-ports", "public_api_demo_ports.txt"),
-        ("demo-engine-control", "public_api_demo_engine_control.txt"),
-        ("demo-adapter-memory", "public_api_demo_adapter_memory.txt"),
-        ("demo-adapter-sqlite", "public_api_demo_adapter_sqlite.txt"),
-        ("test-support", "public_api_test_support.txt"),
-    ];
-    for (package, snapshot) in packages {
-        let output = Command::new("cargo")
-            .current_dir(root)
-            .env("CARGO_NET_OFFLINE", "true")
-            .args(["public-api", "--simplified", "-p", package])
-            .output()
-            .map_err(|err| api_error(package, &err.to_string()))?;
-        if !output.status.success() {
-            return Err(api_error(package, &String::from_utf8_lossy(&output.stderr)));
-        }
-        let expected = std::fs::read(root.join("fixtures").join(snapshot))
-            .map_err(|err| api_error(package, &err.to_string()))?;
-        if output.stdout != expected {
-            let actual = root.join("target/public-api").join(snapshot);
-            std::fs::create_dir_all(actual.parent().map_or(root, Path::new))
-                .map_err(|err| api_error(package, &err.to_string()))?;
-            std::fs::write(&actual, &output.stdout)
-                .map_err(|err| api_error(package, &err.to_string()))?;
-            return Err(api_error(
-                package,
-                &format!("diff `{}` against `fixtures/{snapshot}`", actual.display()),
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn run_coverage(root: &Path) -> Result<(), Error> {
     run_command(
         root,
@@ -407,7 +364,7 @@ fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
     run_miri(root)?;
-    run_public_api(root)?;
+    release::api::check(root)?;
     run_coverage(root)?;
     run_fuzz(root, false)?;
     run_command(
@@ -432,7 +389,7 @@ fn run_nightly(root: &Path) -> Result<(), Error> {
     hardening::run_careful(root)?;
     hardening::run_sanitizer(root)?;
     run_proofs(root)?;
-    run_public_api(root)?;
+    release::api::check(root)?;
     run_coverage(root)?;
     run_reproducible(root)?;
     run_fuzz(root, true)?;

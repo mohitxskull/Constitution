@@ -8,6 +8,7 @@ The demonstration trusts the local composition root to supply the initial lease 
 
 ```bash
 cargo xtask quick    # Fast inner loop: fmt, arch-gate, clippy, unit tests
+cargo xtask new      # Generate a renamed foundation workspace for a new project
 cargo xtask conformance # Per-rule owner and reference-evidence ledger (GOV-07)
 cargo xtask verify   # Pre-commit gate: clippy, rustdoc, doctests, nextest, DST, deny, machete
 cargo xtask semantic # Dylint controls and domain lint
@@ -17,8 +18,7 @@ cargo xtask fuzz     # Seeded wire-decoder fuzz smoke (fuzz-long is sustained)
 cargo xtask public-api # Compare library surfaces with manifested snapshots
 cargo xtask coverage # Production-crate line-coverage floor (85%)
 cargo xtask reproducible # Dual-directory release digest check (BLD-05)
-cargo xtask release-manifest # GOV-04 evidence manifest + CycloneDX SBOM
-cargo xtask release-sign|release-verify # OpenSSH manifest signing and verification (GOV-04)
+cargo xtask release-manifest|sign|verify # GOV-04 evidence, OpenSSH signing, verification
 cargo xtask nightly  # careful/ASan UB hardening, sustained fuzz, powerset, audit, mutants
 cargo xtask ci       # verify + semantic + Miri + API + coverage + fuzz + release build
 ```
