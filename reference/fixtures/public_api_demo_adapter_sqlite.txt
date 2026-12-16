@@ -3,15 +3,17 @@ pub enum demo_adapter_sqlite::DatabaseKind
 pub demo_adapter_sqlite::DatabaseKind::Flight
 pub demo_adapter_sqlite::DatabaseKind::Intent
 impl core::clone::Clone for demo_adapter_sqlite::DatabaseKind
-pub fn demo_adapter_sqlite::DatabaseKind::clone(&self) -> demo_adapter_sqlite::DatabaseKind
+pub fn demo_adapter_sqlite::DatabaseKind::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::DatabaseKind
 impl core::cmp::PartialEq for demo_adapter_sqlite::DatabaseKind
-pub fn demo_adapter_sqlite::DatabaseKind::eq(&self, &demo_adapter_sqlite::DatabaseKind) -> bool
+pub fn demo_adapter_sqlite::DatabaseKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::DatabaseKind
 pub fn demo_adapter_sqlite::DatabaseKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::DatabaseKind
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::DatabaseKind
+impl core::marker::Forget for demo_adapter_sqlite::DatabaseKind
 impl core::marker::Freeze for demo_adapter_sqlite::DatabaseKind
+impl core::marker::Move for demo_adapter_sqlite::DatabaseKind
 impl core::marker::Send for demo_adapter_sqlite::DatabaseKind
 impl core::marker::Sync for demo_adapter_sqlite::DatabaseKind
 impl core::marker::Unpin for demo_adapter_sqlite::DatabaseKind
@@ -26,15 +28,17 @@ pub demo_adapter_sqlite::FlightAction::Step
 pub demo_adapter_sqlite::FlightAction::Step::event: demo_ports::event::InboundEvent
 pub demo_adapter_sqlite::FlightAction::Step::now: demo_core::time::MonotonicNanos
 impl core::clone::Clone for demo_adapter_sqlite::FlightAction
-pub fn demo_adapter_sqlite::FlightAction::clone(&self) -> demo_adapter_sqlite::FlightAction
+pub fn demo_adapter_sqlite::FlightAction::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::FlightAction
 impl core::cmp::PartialEq for demo_adapter_sqlite::FlightAction
-pub fn demo_adapter_sqlite::FlightAction::eq(&self, &demo_adapter_sqlite::FlightAction) -> bool
+pub fn demo_adapter_sqlite::FlightAction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::FlightAction
 pub fn demo_adapter_sqlite::FlightAction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::FlightAction
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::FlightAction
+impl core::marker::Forget for demo_adapter_sqlite::FlightAction
 impl core::marker::Freeze for demo_adapter_sqlite::FlightAction
+impl core::marker::Move for demo_adapter_sqlite::FlightAction
 impl core::marker::Send for demo_adapter_sqlite::FlightAction
 impl core::marker::Sync for demo_adapter_sqlite::FlightAction
 impl core::marker::Unpin for demo_adapter_sqlite::FlightAction
@@ -46,15 +50,17 @@ pub demo_adapter_sqlite::Recovery::Absent
 pub demo_adapter_sqlite::Recovery::Applied
 pub demo_adapter_sqlite::Recovery::Pending
 impl core::clone::Clone for demo_adapter_sqlite::Recovery
-pub fn demo_adapter_sqlite::Recovery::clone(&self) -> demo_adapter_sqlite::Recovery
+pub fn demo_adapter_sqlite::Recovery::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::Recovery
 impl core::cmp::PartialEq for demo_adapter_sqlite::Recovery
-pub fn demo_adapter_sqlite::Recovery::eq(&self, &demo_adapter_sqlite::Recovery) -> bool
+pub fn demo_adapter_sqlite::Recovery::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::Recovery
 pub fn demo_adapter_sqlite::Recovery::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::Recovery
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::Recovery
+impl core::marker::Forget for demo_adapter_sqlite::Recovery
 impl core::marker::Freeze for demo_adapter_sqlite::Recovery
+impl core::marker::Move for demo_adapter_sqlite::Recovery
 impl core::marker::Send for demo_adapter_sqlite::Recovery
 impl core::marker::Sync for demo_adapter_sqlite::Recovery
 impl core::marker::Unpin for demo_adapter_sqlite::Recovery
@@ -66,7 +72,9 @@ impl demo_adapter_sqlite::AuditKey
 pub fn demo_adapter_sqlite::AuditKey::from_file(&std::path::Path) -> core::result::Result<Self, demo_ports::error::Error>
 impl core::fmt::Debug for demo_adapter_sqlite::AuditKey
 pub fn demo_adapter_sqlite::AuditKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_adapter_sqlite::AuditKey
 impl core::marker::Freeze for demo_adapter_sqlite::AuditKey
+impl core::marker::Move for demo_adapter_sqlite::AuditKey
 impl core::marker::Send for demo_adapter_sqlite::AuditKey
 impl core::marker::Sync for demo_adapter_sqlite::AuditKey
 impl core::marker::Unpin for demo_adapter_sqlite::AuditKey
@@ -84,7 +92,9 @@ pub fn demo_adapter_sqlite::AuditWitness::fmt(&self, &mut core::fmt::Formatter<'
 impl demo_adapter_sqlite::CheckpointWitness for demo_adapter_sqlite::AuditWitness
 pub fn demo_adapter_sqlite::AuditWitness::anchor(&mut self, i64, &[u8; 32], &[u8; 32]) -> core::result::Result<(), demo_ports::error::Error>
 pub fn demo_adapter_sqlite::AuditWitness::latest(&self) -> core::result::Result<core::option::Option<demo_adapter_sqlite::WitnessRecord>, demo_ports::error::Error>
+impl core::marker::Forget for demo_adapter_sqlite::AuditWitness
 impl core::marker::Freeze for demo_adapter_sqlite::AuditWitness
+impl core::marker::Move for demo_adapter_sqlite::AuditWitness
 impl core::marker::Send for demo_adapter_sqlite::AuditWitness
 impl core::marker::Sync for demo_adapter_sqlite::AuditWitness
 impl core::marker::Unpin for demo_adapter_sqlite::AuditWitness
@@ -98,15 +108,17 @@ pub const fn demo_adapter_sqlite::FlightConfig::armed_at(self) -> demo_core::tim
 pub const fn demo_adapter_sqlite::FlightConfig::try_new(u32, u64, demo_core::time::MonotonicNanos) -> core::result::Result<Self, demo_ports::error::Error>
 pub const fn demo_adapter_sqlite::FlightConfig::watchdog_lease_ns_max(self) -> u64
 impl core::clone::Clone for demo_adapter_sqlite::FlightConfig
-pub fn demo_adapter_sqlite::FlightConfig::clone(&self) -> demo_adapter_sqlite::FlightConfig
+pub fn demo_adapter_sqlite::FlightConfig::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::FlightConfig
 impl core::cmp::PartialEq for demo_adapter_sqlite::FlightConfig
-pub fn demo_adapter_sqlite::FlightConfig::eq(&self, &demo_adapter_sqlite::FlightConfig) -> bool
+pub fn demo_adapter_sqlite::FlightConfig::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::FlightConfig
 pub fn demo_adapter_sqlite::FlightConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::FlightConfig
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::FlightConfig
+impl core::marker::Forget for demo_adapter_sqlite::FlightConfig
 impl core::marker::Freeze for demo_adapter_sqlite::FlightConfig
+impl core::marker::Move for demo_adapter_sqlite::FlightConfig
 impl core::marker::Send for demo_adapter_sqlite::FlightConfig
 impl core::marker::Sync for demo_adapter_sqlite::FlightConfig
 impl core::marker::Unpin for demo_adapter_sqlite::FlightConfig
@@ -125,7 +137,9 @@ pub fn demo_adapter_sqlite::FlightLog::reconcile_witness<W: demo_adapter_sqlite:
 pub fn demo_adapter_sqlite::FlightLog::seal(&mut self, &[u8], &demo_adapter_sqlite::AuditKey) -> core::result::Result<(), demo_ports::error::Error>
 impl core::fmt::Debug for demo_adapter_sqlite::FlightLog
 pub fn demo_adapter_sqlite::FlightLog::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_adapter_sqlite::FlightLog
 impl !core::marker::Freeze for demo_adapter_sqlite::FlightLog
+impl core::marker::Move for demo_adapter_sqlite::FlightLog
 impl core::marker::Send for demo_adapter_sqlite::FlightLog
 impl !core::marker::Sync for demo_adapter_sqlite::FlightLog
 impl core::marker::Unpin for demo_adapter_sqlite::FlightLog
@@ -138,14 +152,16 @@ pub fn demo_adapter_sqlite::FlightSession::actions(&self) -> &[demo_adapter_sqli
 pub const fn demo_adapter_sqlite::FlightSession::config(&self) -> demo_adapter_sqlite::FlightConfig
 pub fn demo_adapter_sqlite::FlightSession::sealed_state(&self) -> &[u8]
 impl core::clone::Clone for demo_adapter_sqlite::FlightSession
-pub fn demo_adapter_sqlite::FlightSession::clone(&self) -> demo_adapter_sqlite::FlightSession
+pub fn demo_adapter_sqlite::FlightSession::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::FlightSession
 impl core::cmp::PartialEq for demo_adapter_sqlite::FlightSession
-pub fn demo_adapter_sqlite::FlightSession::eq(&self, &demo_adapter_sqlite::FlightSession) -> bool
+pub fn demo_adapter_sqlite::FlightSession::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::FlightSession
 pub fn demo_adapter_sqlite::FlightSession::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::FlightSession
+impl core::marker::Forget for demo_adapter_sqlite::FlightSession
 impl core::marker::Freeze for demo_adapter_sqlite::FlightSession
+impl core::marker::Move for demo_adapter_sqlite::FlightSession
 impl core::marker::Send for demo_adapter_sqlite::FlightSession
 impl core::marker::Sync for demo_adapter_sqlite::FlightSession
 impl core::marker::Unpin for demo_adapter_sqlite::FlightSession
@@ -162,7 +178,9 @@ impl core::fmt::Debug for demo_adapter_sqlite::Journal
 pub fn demo_adapter_sqlite::Journal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl demo_ports::store::IntentStore for demo_adapter_sqlite::Journal
 pub fn demo_adapter_sqlite::Journal::persist_intent(&mut self, demo_core::policy::Intent) -> core::result::Result<(), demo_ports::error::Error>
+impl core::marker::Forget for demo_adapter_sqlite::Journal
 impl !core::marker::Freeze for demo_adapter_sqlite::Journal
+impl core::marker::Move for demo_adapter_sqlite::Journal
 impl core::marker::Send for demo_adapter_sqlite::Journal
 impl !core::marker::Sync for demo_adapter_sqlite::Journal
 impl core::marker::Unpin for demo_adapter_sqlite::Journal
@@ -175,15 +193,17 @@ pub const fn demo_adapter_sqlite::MigrationStatus::current(self) -> i64
 pub const fn demo_adapter_sqlite::MigrationStatus::pending(self) -> bool
 pub const fn demo_adapter_sqlite::MigrationStatus::target(self) -> i64
 impl core::clone::Clone for demo_adapter_sqlite::MigrationStatus
-pub fn demo_adapter_sqlite::MigrationStatus::clone(&self) -> demo_adapter_sqlite::MigrationStatus
+pub fn demo_adapter_sqlite::MigrationStatus::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::MigrationStatus
 impl core::cmp::PartialEq for demo_adapter_sqlite::MigrationStatus
-pub fn demo_adapter_sqlite::MigrationStatus::eq(&self, &demo_adapter_sqlite::MigrationStatus) -> bool
+pub fn demo_adapter_sqlite::MigrationStatus::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::MigrationStatus
 pub fn demo_adapter_sqlite::MigrationStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::MigrationStatus
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::MigrationStatus
+impl core::marker::Forget for demo_adapter_sqlite::MigrationStatus
 impl core::marker::Freeze for demo_adapter_sqlite::MigrationStatus
+impl core::marker::Move for demo_adapter_sqlite::MigrationStatus
 impl core::marker::Send for demo_adapter_sqlite::MigrationStatus
 impl core::marker::Sync for demo_adapter_sqlite::MigrationStatus
 impl core::marker::Unpin for demo_adapter_sqlite::MigrationStatus
@@ -198,11 +218,13 @@ pub fn demo_adapter_sqlite::Migrator::upgrade(&self, &std::path::Path) -> core::
 pub fn demo_adapter_sqlite::Migrator::verify(&self, &std::path::Path) -> core::result::Result<demo_adapter_sqlite::MigrationStatus, demo_ports::error::Error>
 pub fn demo_adapter_sqlite::Migrator::verify_backup(&self, &std::path::Path, &std::path::Path) -> core::result::Result<demo_adapter_sqlite::MigrationStatus, demo_ports::error::Error>
 impl core::clone::Clone for demo_adapter_sqlite::Migrator
-pub fn demo_adapter_sqlite::Migrator::clone(&self) -> demo_adapter_sqlite::Migrator
+pub fn demo_adapter_sqlite::Migrator::clone(&self) -> Self
 impl core::fmt::Debug for demo_adapter_sqlite::Migrator
 pub fn demo_adapter_sqlite::Migrator::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::Migrator
+impl core::marker::Forget for demo_adapter_sqlite::Migrator
 impl core::marker::Freeze for demo_adapter_sqlite::Migrator
+impl core::marker::Move for demo_adapter_sqlite::Migrator
 impl core::marker::Send for demo_adapter_sqlite::Migrator
 impl core::marker::Sync for demo_adapter_sqlite::Migrator
 impl core::marker::Unpin for demo_adapter_sqlite::Migrator
@@ -215,15 +237,17 @@ pub const fn demo_adapter_sqlite::WitnessRecord::entry_hash(self) -> [u8; 32]
 pub const fn demo_adapter_sqlite::WitnessRecord::mac(self) -> [u8; 32]
 pub const fn demo_adapter_sqlite::WitnessRecord::sequence(self) -> u64
 impl core::clone::Clone for demo_adapter_sqlite::WitnessRecord
-pub fn demo_adapter_sqlite::WitnessRecord::clone(&self) -> demo_adapter_sqlite::WitnessRecord
+pub fn demo_adapter_sqlite::WitnessRecord::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_sqlite::WitnessRecord
 impl core::cmp::PartialEq for demo_adapter_sqlite::WitnessRecord
-pub fn demo_adapter_sqlite::WitnessRecord::eq(&self, &demo_adapter_sqlite::WitnessRecord) -> bool
+pub fn demo_adapter_sqlite::WitnessRecord::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_sqlite::WitnessRecord
 pub fn demo_adapter_sqlite::WitnessRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_sqlite::WitnessRecord
 impl core::marker::StructuralPartialEq for demo_adapter_sqlite::WitnessRecord
+impl core::marker::Forget for demo_adapter_sqlite::WitnessRecord
 impl core::marker::Freeze for demo_adapter_sqlite::WitnessRecord
+impl core::marker::Move for demo_adapter_sqlite::WitnessRecord
 impl core::marker::Send for demo_adapter_sqlite::WitnessRecord
 impl core::marker::Sync for demo_adapter_sqlite::WitnessRecord
 impl core::marker::Unpin for demo_adapter_sqlite::WitnessRecord

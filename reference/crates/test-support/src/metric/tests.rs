@@ -216,7 +216,7 @@ fn string_cannot_be_a_label() {
             Label::Outcome(outcome) => format!("outcome={outcome}"),
             Label::Severity(severity) => format!("severity={severity}"),
         };
-        assert!(!rendered.is_empty());
+        assert_ne!(rendered, "");
     }
 }
 
@@ -226,5 +226,5 @@ fn default_registry_is_empty() {
     let registry = MetricRegistry::default();
     assert_eq!(registry.series_count(), 0);
     assert_eq!(registry.dropped(), 0);
-    assert!(registry.snapshot().is_empty());
+    assert_eq!(registry.snapshot().iter().count(), 0);
 }

@@ -7,15 +7,17 @@ pub demo_engine_control::ErrorKind::InterlockHalted
 pub demo_engine_control::ErrorKind::OutboxFull
 pub demo_engine_control::ErrorKind::UnknownCommand
 impl core::clone::Clone for demo_engine_control::ErrorKind
-pub fn demo_engine_control::ErrorKind::clone(&self) -> demo_engine_control::ErrorKind
+pub fn demo_engine_control::ErrorKind::clone(&self) -> Self
 impl core::cmp::Eq for demo_engine_control::ErrorKind
 impl core::cmp::PartialEq for demo_engine_control::ErrorKind
-pub fn demo_engine_control::ErrorKind::eq(&self, &demo_engine_control::ErrorKind) -> bool
+pub fn demo_engine_control::ErrorKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_engine_control::ErrorKind
 pub fn demo_engine_control::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_engine_control::ErrorKind
 impl core::marker::StructuralPartialEq for demo_engine_control::ErrorKind
+impl core::marker::Forget for demo_engine_control::ErrorKind
 impl core::marker::Freeze for demo_engine_control::ErrorKind
+impl core::marker::Move for demo_engine_control::ErrorKind
 impl core::marker::Send for demo_engine_control::ErrorKind
 impl core::marker::Sync for demo_engine_control::ErrorKind
 impl core::marker::Unpin for demo_engine_control::ErrorKind
@@ -31,15 +33,17 @@ impl demo_engine_control::OperatingMode
 pub const fn demo_engine_control::OperatingMode::permits_actuation(self) -> bool
 pub const fn demo_engine_control::OperatingMode::permits_watchdog_renewal(self) -> bool
 impl core::clone::Clone for demo_engine_control::OperatingMode
-pub fn demo_engine_control::OperatingMode::clone(&self) -> demo_engine_control::OperatingMode
+pub fn demo_engine_control::OperatingMode::clone(&self) -> Self
 impl core::cmp::Eq for demo_engine_control::OperatingMode
 impl core::cmp::PartialEq for demo_engine_control::OperatingMode
-pub fn demo_engine_control::OperatingMode::eq(&self, &demo_engine_control::OperatingMode) -> bool
+pub fn demo_engine_control::OperatingMode::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_engine_control::OperatingMode
 pub fn demo_engine_control::OperatingMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_engine_control::OperatingMode
 impl core::marker::StructuralPartialEq for demo_engine_control::OperatingMode
+impl core::marker::Forget for demo_engine_control::OperatingMode
 impl core::marker::Freeze for demo_engine_control::OperatingMode
+impl core::marker::Move for demo_engine_control::OperatingMode
 impl core::marker::Send for demo_engine_control::OperatingMode
 impl core::marker::Sync for demo_engine_control::OperatingMode
 impl core::marker::Unpin for demo_engine_control::OperatingMode
@@ -59,7 +63,9 @@ pub fn demo_engine_control::Engine::step(&mut self, demo_core::time::MonotonicNa
 pub const fn demo_engine_control::Engine::watchdog_lease_ns_max(&self) -> u64
 impl core::fmt::Debug for demo_engine_control::Engine
 pub fn demo_engine_control::Engine::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_engine_control::Engine
 impl core::marker::Freeze for demo_engine_control::Engine
+impl core::marker::Move for demo_engine_control::Engine
 impl core::marker::Send for demo_engine_control::Engine
 impl core::marker::Sync for demo_engine_control::Engine
 impl core::marker::Unpin for demo_engine_control::Engine
@@ -72,15 +78,17 @@ pub const fn demo_engine_control::EngineConfig::active_slots_max(self) -> u32
 pub const fn demo_engine_control::EngineConfig::try_new(u32, u64) -> core::result::Result<Self, demo_engine_control::Error>
 pub const fn demo_engine_control::EngineConfig::watchdog_lease_ns_max(self) -> u64
 impl core::clone::Clone for demo_engine_control::EngineConfig
-pub fn demo_engine_control::EngineConfig::clone(&self) -> demo_engine_control::EngineConfig
+pub fn demo_engine_control::EngineConfig::clone(&self) -> Self
 impl core::cmp::Eq for demo_engine_control::EngineConfig
 impl core::cmp::PartialEq for demo_engine_control::EngineConfig
-pub fn demo_engine_control::EngineConfig::eq(&self, &demo_engine_control::EngineConfig) -> bool
+pub fn demo_engine_control::EngineConfig::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_engine_control::EngineConfig
 pub fn demo_engine_control::EngineConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_engine_control::EngineConfig
 impl core::marker::StructuralPartialEq for demo_engine_control::EngineConfig
+impl core::marker::Forget for demo_engine_control::EngineConfig
 impl core::marker::Freeze for demo_engine_control::EngineConfig
+impl core::marker::Move for demo_engine_control::EngineConfig
 impl core::marker::Send for demo_engine_control::EngineConfig
 impl core::marker::Sync for demo_engine_control::EngineConfig
 impl core::marker::Unpin for demo_engine_control::EngineConfig
@@ -94,7 +102,9 @@ impl demo_engine_control::EngineState
 pub fn demo_engine_control::EngineState::with_capacity(u32) -> Self
 impl core::fmt::Debug for demo_engine_control::EngineState
 pub fn demo_engine_control::EngineState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_engine_control::EngineState
 impl core::marker::Freeze for demo_engine_control::EngineState
+impl core::marker::Move for demo_engine_control::EngineState
 impl core::marker::Send for demo_engine_control::EngineState
 impl core::marker::Sync for demo_engine_control::EngineState
 impl core::marker::Unpin for demo_engine_control::EngineState
@@ -106,10 +116,10 @@ impl demo_engine_control::Error
 pub const fn demo_engine_control::Error::kind(&self) -> demo_engine_control::ErrorKind
 pub const fn demo_engine_control::Error::new(demo_engine_control::ErrorKind, u64) -> Self
 impl core::clone::Clone for demo_engine_control::Error
-pub fn demo_engine_control::Error::clone(&self) -> demo_engine_control::Error
+pub fn demo_engine_control::Error::clone(&self) -> Self
 impl core::cmp::Eq for demo_engine_control::Error
 impl core::cmp::PartialEq for demo_engine_control::Error
-pub fn demo_engine_control::Error::eq(&self, &demo_engine_control::Error) -> bool
+pub fn demo_engine_control::Error::eq(&self, &Self) -> bool
 impl core::convert::From<demo_core::error::Error> for demo_engine_control::Error
 pub fn demo_engine_control::Error::from(demo_core::error::Error) -> Self
 impl core::convert::From<demo_ports::error::Error> for demo_engine_control::Error
@@ -120,7 +130,9 @@ pub fn demo_engine_control::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl core::fmt::Display for demo_engine_control::Error
 pub fn demo_engine_control::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for demo_engine_control::Error
+impl core::marker::Forget for demo_engine_control::Error
 impl core::marker::Freeze for demo_engine_control::Error
+impl core::marker::Move for demo_engine_control::Error
 impl core::marker::Send for demo_engine_control::Error
 impl core::marker::Sync for demo_engine_control::Error
 impl core::marker::Unpin for demo_engine_control::Error
@@ -133,17 +145,19 @@ pub const fn demo_engine_control::StartupReport::active_slots_max(self) -> u32
 pub const fn demo_engine_control::StartupReport::armed_at(self) -> demo_core::time::MonotonicNanos
 pub const fn demo_engine_control::StartupReport::watchdog_lease_ns_max(self) -> u64
 impl core::clone::Clone for demo_engine_control::StartupReport
-pub fn demo_engine_control::StartupReport::clone(&self) -> demo_engine_control::StartupReport
+pub fn demo_engine_control::StartupReport::clone(&self) -> Self
 impl core::cmp::Eq for demo_engine_control::StartupReport
 impl core::cmp::PartialEq for demo_engine_control::StartupReport
-pub fn demo_engine_control::StartupReport::eq(&self, &demo_engine_control::StartupReport) -> bool
+pub fn demo_engine_control::StartupReport::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_engine_control::StartupReport
 pub fn demo_engine_control::StartupReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for demo_engine_control::StartupReport
 pub fn demo_engine_control::StartupReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_engine_control::StartupReport
 impl core::marker::StructuralPartialEq for demo_engine_control::StartupReport
+impl core::marker::Forget for demo_engine_control::StartupReport
 impl core::marker::Freeze for demo_engine_control::StartupReport
+impl core::marker::Move for demo_engine_control::StartupReport
 impl core::marker::Send for demo_engine_control::StartupReport
 impl core::marker::Sync for demo_engine_control::StartupReport
 impl core::marker::Unpin for demo_engine_control::StartupReport
@@ -155,7 +169,9 @@ pub demo_engine_control::TrackedCommand::intent: demo_core::policy::Intent
 pub demo_engine_control::TrackedCommand::lifecycle: demo_core::command::LifecycleState
 impl core::fmt::Debug for demo_engine_control::TrackedCommand
 pub fn demo_engine_control::TrackedCommand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_engine_control::TrackedCommand
 impl core::marker::Freeze for demo_engine_control::TrackedCommand
+impl core::marker::Move for demo_engine_control::TrackedCommand
 impl core::marker::Send for demo_engine_control::TrackedCommand
 impl core::marker::Sync for demo_engine_control::TrackedCommand
 impl core::marker::Unpin for demo_engine_control::TrackedCommand

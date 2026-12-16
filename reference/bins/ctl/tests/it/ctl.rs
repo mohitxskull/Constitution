@@ -145,7 +145,7 @@ fn ctl_excess_step_denied_in_preview_and_execution() {
         assert_eq!(result.status.code(), Some(5));
         let diagnostic = String::from_utf8(result.stdout).expect("UTF-8");
         assert!(diagnostic.contains("PolicyDenied"), "{diagnostic}");
-        assert!(result.stderr.is_empty());
+        assert_eq!(result.stderr, []);
     }
 }
 
@@ -218,7 +218,7 @@ fn ctl_flight_path_seals_replayable_session() -> Result<(), Box<dyn std::error::
     let key = demo_adapter_sqlite::AuditKey::from_file(&key_path)?;
     let session = demo_adapter_sqlite::FlightLog::open(&path, &key)?;
     assert_eq!(session.actions().len(), 3);
-    assert!(!session.sealed_state().is_empty());
+    assert_ne!(session.sealed_state(), []);
     Ok(())
 }
 

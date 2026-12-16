@@ -149,7 +149,7 @@ fn drain_preserves_fifo_order() {
     assert_eq!(sequences, [1, 2, 3, 4]);
     assert_eq!(summary.drained(), 4);
     let (again, second) = drain_sequences(&ring);
-    assert!(again.is_empty());
+    assert_eq!(again, Vec::<u64>::new());
     assert_eq!(second.drained(), 0);
 }
 

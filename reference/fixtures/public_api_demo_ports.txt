@@ -8,15 +8,17 @@ pub demo_ports::InboundEvent::IntentPersisted(demo_core::policy::Intent)
 pub demo_ports::InboundEvent::SubmitActuation(demo_core::policy::Intent)
 pub demo_ports::InboundEvent::Tick
 impl core::clone::Clone for demo_ports::InboundEvent
-pub fn demo_ports::InboundEvent::clone(&self) -> demo_ports::InboundEvent
+pub fn demo_ports::InboundEvent::clone(&self) -> Self
 impl core::cmp::Eq for demo_ports::InboundEvent
 impl core::cmp::PartialEq for demo_ports::InboundEvent
-pub fn demo_ports::InboundEvent::eq(&self, &demo_ports::InboundEvent) -> bool
+pub fn demo_ports::InboundEvent::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_ports::InboundEvent
 pub fn demo_ports::InboundEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_ports::InboundEvent
 impl core::marker::StructuralPartialEq for demo_ports::InboundEvent
+impl core::marker::Forget for demo_ports::InboundEvent
 impl core::marker::Freeze for demo_ports::InboundEvent
+impl core::marker::Move for demo_ports::InboundEvent
 impl core::marker::Send for demo_ports::InboundEvent
 impl core::marker::Sync for demo_ports::InboundEvent
 impl core::marker::Unpin for demo_ports::InboundEvent
@@ -32,15 +34,17 @@ pub demo_ports::OutboundCommand::ReconcileExternal::command_id: demo_core::id::C
 pub demo_ports::OutboundCommand::RenewWatchdog
 pub demo_ports::OutboundCommand::RenewWatchdog::now_mono_ns: demo_core::time::MonotonicNanos
 impl core::clone::Clone for demo_ports::OutboundCommand
-pub fn demo_ports::OutboundCommand::clone(&self) -> demo_ports::OutboundCommand
+pub fn demo_ports::OutboundCommand::clone(&self) -> Self
 impl core::cmp::Eq for demo_ports::OutboundCommand
 impl core::cmp::PartialEq for demo_ports::OutboundCommand
-pub fn demo_ports::OutboundCommand::eq(&self, &demo_ports::OutboundCommand) -> bool
+pub fn demo_ports::OutboundCommand::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_ports::OutboundCommand
 pub fn demo_ports::OutboundCommand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_ports::OutboundCommand
 impl core::marker::StructuralPartialEq for demo_ports::OutboundCommand
+impl core::marker::Forget for demo_ports::OutboundCommand
 impl core::marker::Freeze for demo_ports::OutboundCommand
+impl core::marker::Move for demo_ports::OutboundCommand
 impl core::marker::Send for demo_ports::OutboundCommand
 impl core::marker::Sync for demo_ports::OutboundCommand
 impl core::marker::Unpin for demo_ports::OutboundCommand
@@ -54,15 +58,17 @@ pub demo_ports::PortErrorKind::Permanent
 pub demo_ports::PortErrorKind::RateLimit
 pub demo_ports::PortErrorKind::Transient
 impl core::clone::Clone for demo_ports::PortErrorKind
-pub fn demo_ports::PortErrorKind::clone(&self) -> demo_ports::PortErrorKind
+pub fn demo_ports::PortErrorKind::clone(&self) -> Self
 impl core::cmp::Eq for demo_ports::PortErrorKind
 impl core::cmp::PartialEq for demo_ports::PortErrorKind
-pub fn demo_ports::PortErrorKind::eq(&self, &demo_ports::PortErrorKind) -> bool
+pub fn demo_ports::PortErrorKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_ports::PortErrorKind
 pub fn demo_ports::PortErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_ports::PortErrorKind
 impl core::marker::StructuralPartialEq for demo_ports::PortErrorKind
+impl core::marker::Forget for demo_ports::PortErrorKind
 impl core::marker::Freeze for demo_ports::PortErrorKind
+impl core::marker::Move for demo_ports::PortErrorKind
 impl core::marker::Send for demo_ports::PortErrorKind
 impl core::marker::Sync for demo_ports::PortErrorKind
 impl core::marker::Unpin for demo_ports::PortErrorKind
@@ -75,17 +81,19 @@ pub const fn demo_ports::Error::code(&self) -> u32
 pub const fn demo_ports::Error::kind(&self) -> demo_ports::PortErrorKind
 pub const fn demo_ports::Error::new(demo_ports::PortErrorKind, u32) -> Self
 impl core::clone::Clone for demo_ports::Error
-pub fn demo_ports::Error::clone(&self) -> demo_ports::Error
+pub fn demo_ports::Error::clone(&self) -> Self
 impl core::cmp::Eq for demo_ports::Error
 impl core::cmp::PartialEq for demo_ports::Error
-pub fn demo_ports::Error::eq(&self, &demo_ports::Error) -> bool
+pub fn demo_ports::Error::eq(&self, &Self) -> bool
 impl core::error::Error for demo_ports::Error
 impl core::fmt::Debug for demo_ports::Error
 pub fn demo_ports::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for demo_ports::Error
 pub fn demo_ports::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for demo_ports::Error
+impl core::marker::Forget for demo_ports::Error
 impl core::marker::Freeze for demo_ports::Error
+impl core::marker::Move for demo_ports::Error
 impl core::marker::Send for demo_ports::Error
 impl core::marker::Sync for demo_ports::Error
 impl core::marker::Unpin for demo_ports::Error
@@ -102,7 +110,9 @@ pub fn demo_ports::Outbox::reserve_one(&mut self) -> core::result::Result<demo_p
 pub fn demo_ports::Outbox::with_capacity_exact(usize) -> Self
 impl core::fmt::Debug for demo_ports::Outbox
 pub fn demo_ports::Outbox::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_ports::Outbox
 impl core::marker::Freeze for demo_ports::Outbox
+impl core::marker::Move for demo_ports::Outbox
 impl core::marker::Send for demo_ports::Outbox
 impl core::marker::Sync for demo_ports::Outbox
 impl core::marker::Unpin for demo_ports::Outbox
@@ -114,7 +124,9 @@ impl demo_ports::Vacancy<'_>
 pub fn demo_ports::Vacancy<'_>::commit(self, demo_ports::OutboundCommand)
 impl<'a> core::fmt::Debug for demo_ports::Vacancy<'a>
 pub fn demo_ports::Vacancy<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Forget for demo_ports::Vacancy<'a>
 impl<'a> core::marker::Freeze for demo_ports::Vacancy<'a>
+impl<'a> core::marker::Move for demo_ports::Vacancy<'a>
 impl<'a> core::marker::Send for demo_ports::Vacancy<'a>
 impl<'a> core::marker::Sync for demo_ports::Vacancy<'a>
 impl<'a> core::marker::Unpin for demo_ports::Vacancy<'a>

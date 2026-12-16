@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn command_index_preserves_order() {
         let mut index = CommandIndex::with_capacity(2);
-        assert!(index.is_empty());
+        assert_eq!(index.iter().count(), 0);
         assert_eq!(index.capacity_slots(), 2);
         let mut arena = FixedArena::with_capacity_exact(2);
         assert_eq!(arena.capacity_slots(), 2);

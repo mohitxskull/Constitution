@@ -192,7 +192,7 @@ fn parse(bytes: &[u8]) -> Result<Option<WitnessRecord>, Error> {
         return Err(INVALID);
     }
     let mut latest: Option<WitnessRecord> = None;
-    for record in bytes.chunks_exact(RECORD_BYTES) {
+    for record in bytes.as_chunks::<RECORD_BYTES>().0 {
         let (sequence, rest) = record.split_at(SEQUENCE_BYTES);
         let (entry_hash, mac) = rest.split_at(HASH_BYTES);
         let sequence = u64::from_be_bytes(sequence.try_into().map_err(|_| INVALID)?);

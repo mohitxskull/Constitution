@@ -4,15 +4,17 @@ pub demo_adapter_memory::ErrorKind::CapacityExceeded
 pub demo_adapter_memory::ErrorKind::InvalidPayload
 pub demo_adapter_memory::ErrorKind::MalformedFrame
 impl core::clone::Clone for demo_adapter_memory::ErrorKind
-pub fn demo_adapter_memory::ErrorKind::clone(&self) -> demo_adapter_memory::ErrorKind
+pub fn demo_adapter_memory::ErrorKind::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_memory::ErrorKind
 impl core::cmp::PartialEq for demo_adapter_memory::ErrorKind
-pub fn demo_adapter_memory::ErrorKind::eq(&self, &demo_adapter_memory::ErrorKind) -> bool
+pub fn demo_adapter_memory::ErrorKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_memory::ErrorKind
 pub fn demo_adapter_memory::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_memory::ErrorKind
 impl core::marker::StructuralPartialEq for demo_adapter_memory::ErrorKind
+impl core::marker::Forget for demo_adapter_memory::ErrorKind
 impl core::marker::Freeze for demo_adapter_memory::ErrorKind
+impl core::marker::Move for demo_adapter_memory::ErrorKind
 impl core::marker::Send for demo_adapter_memory::ErrorKind
 impl core::marker::Sync for demo_adapter_memory::ErrorKind
 impl core::marker::Unpin for demo_adapter_memory::ErrorKind
@@ -24,15 +26,17 @@ impl demo_adapter_memory::AdapterConfig
 pub const fn demo_adapter_memory::AdapterConfig::records_max(self) -> usize
 pub const fn demo_adapter_memory::AdapterConfig::try_new(usize) -> core::result::Result<Self, demo_adapter_memory::Error>
 impl core::clone::Clone for demo_adapter_memory::AdapterConfig
-pub fn demo_adapter_memory::AdapterConfig::clone(&self) -> demo_adapter_memory::AdapterConfig
+pub fn demo_adapter_memory::AdapterConfig::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_memory::AdapterConfig
 impl core::cmp::PartialEq for demo_adapter_memory::AdapterConfig
-pub fn demo_adapter_memory::AdapterConfig::eq(&self, &demo_adapter_memory::AdapterConfig) -> bool
+pub fn demo_adapter_memory::AdapterConfig::eq(&self, &Self) -> bool
 impl core::fmt::Debug for demo_adapter_memory::AdapterConfig
 pub fn demo_adapter_memory::AdapterConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for demo_adapter_memory::AdapterConfig
 impl core::marker::StructuralPartialEq for demo_adapter_memory::AdapterConfig
+impl core::marker::Forget for demo_adapter_memory::AdapterConfig
 impl core::marker::Freeze for demo_adapter_memory::AdapterConfig
+impl core::marker::Move for demo_adapter_memory::AdapterConfig
 impl core::marker::Send for demo_adapter_memory::AdapterConfig
 impl core::marker::Sync for demo_adapter_memory::AdapterConfig
 impl core::marker::Unpin for demo_adapter_memory::AdapterConfig
@@ -45,17 +49,19 @@ pub const fn demo_adapter_memory::Error::classify_status_code(u16) -> demo_ports
 pub const fn demo_adapter_memory::Error::kind(&self) -> demo_adapter_memory::ErrorKind
 pub const fn demo_adapter_memory::Error::new(demo_adapter_memory::ErrorKind, u32) -> Self
 impl core::clone::Clone for demo_adapter_memory::Error
-pub fn demo_adapter_memory::Error::clone(&self) -> demo_adapter_memory::Error
+pub fn demo_adapter_memory::Error::clone(&self) -> Self
 impl core::cmp::Eq for demo_adapter_memory::Error
 impl core::cmp::PartialEq for demo_adapter_memory::Error
-pub fn demo_adapter_memory::Error::eq(&self, &demo_adapter_memory::Error) -> bool
+pub fn demo_adapter_memory::Error::eq(&self, &Self) -> bool
 impl core::error::Error for demo_adapter_memory::Error
 impl core::fmt::Debug for demo_adapter_memory::Error
 pub fn demo_adapter_memory::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for demo_adapter_memory::Error
 pub fn demo_adapter_memory::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for demo_adapter_memory::Error
+impl core::marker::Forget for demo_adapter_memory::Error
 impl core::marker::Freeze for demo_adapter_memory::Error
+impl core::marker::Move for demo_adapter_memory::Error
 impl core::marker::Send for demo_adapter_memory::Error
 impl core::marker::Sync for demo_adapter_memory::Error
 impl core::marker::Unpin for demo_adapter_memory::Error
@@ -74,7 +80,9 @@ impl demo_ports::entropy::Entropy for demo_adapter_memory::MemoryDriver
 pub fn demo_adapter_memory::MemoryDriver::fill_bytes(&mut self, &mut [u8])
 impl demo_ports::store::IntentStore for demo_adapter_memory::MemoryDriver
 pub fn demo_adapter_memory::MemoryDriver::persist_intent(&mut self, demo_core::policy::Intent) -> core::result::Result<(), demo_ports::error::Error>
+impl core::marker::Forget for demo_adapter_memory::MemoryDriver
 impl core::marker::Freeze for demo_adapter_memory::MemoryDriver
+impl core::marker::Move for demo_adapter_memory::MemoryDriver
 impl core::marker::Send for demo_adapter_memory::MemoryDriver
 impl core::marker::Sync for demo_adapter_memory::MemoryDriver
 impl core::marker::Unpin for demo_adapter_memory::MemoryDriver
@@ -89,7 +97,9 @@ impl core::fmt::Debug for demo_adapter_memory::SecretKey
 pub fn demo_adapter_memory::SecretKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::ops::drop::Drop for demo_adapter_memory::SecretKey
 pub fn demo_adapter_memory::SecretKey::drop(&mut self)
+impl core::marker::Forget for demo_adapter_memory::SecretKey
 impl core::marker::Freeze for demo_adapter_memory::SecretKey
+impl core::marker::Move for demo_adapter_memory::SecretKey
 impl core::marker::Send for demo_adapter_memory::SecretKey
 impl core::marker::Sync for demo_adapter_memory::SecretKey
 impl core::marker::Unpin for demo_adapter_memory::SecretKey
@@ -102,7 +112,9 @@ pub fn demo_adapter_memory::SessionClock::sample(&self) -> demo_core::time::Mono
 pub fn demo_adapter_memory::SessionClock::start() -> Self
 impl core::fmt::Debug for demo_adapter_memory::SessionClock
 pub fn demo_adapter_memory::SessionClock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for demo_adapter_memory::SessionClock
 impl core::marker::Freeze for demo_adapter_memory::SessionClock
+impl core::marker::Move for demo_adapter_memory::SessionClock
 impl core::marker::Send for demo_adapter_memory::SessionClock
 impl core::marker::Sync for demo_adapter_memory::SessionClock
 impl core::marker::Unpin for demo_adapter_memory::SessionClock

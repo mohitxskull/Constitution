@@ -84,7 +84,7 @@ fn persisted_after_halt_never_dispatches() {
         .step(NOW, InboundEvent::IntentPersisted(request), &mut output)
         .expect_err("revoked");
     assert_eq!(err.kind(), ErrorKind::InterlockHalted);
-    assert!(output.as_slice().is_empty());
+    assert_eq!(output.as_slice(), []);
 }
 
 fn ready() -> (Engine, Intent, Outbox) {
@@ -128,7 +128,7 @@ fn dispatch_claim_requires_matching_receipt_and_is_single_use() {
         ] {
             let err = engine.step(NOW, event, &mut output).expect_err("mismatch");
             assert_eq!(err.kind(), ErrorKind::IntentMismatch);
-            assert!(output.as_slice().is_empty());
+            assert_eq!(output.as_slice(), []);
         }
     }
     engine
@@ -223,7 +223,7 @@ fn duplicate_and_capacity_failure_leave_original_pending() {
         .step(NOW, InboundEvent::SubmitActuation(other), &mut output)
         .expect_err("capacity");
     assert_eq!(err.kind(), ErrorKind::Domain);
-    assert!(output.as_slice().is_empty());
+    assert_eq!(output.as_slice(), []);
     engine
         .step(NOW, InboundEvent::IntentPersisted(intent), &mut output)
         .expect("original");
@@ -253,7 +253,7 @@ fn renewal_request_does_not_extend_expired_grant() {
     engine
         .step(deadline, InboundEvent::Tick, &mut output)
         .expect("expired tick");
-    assert!(output.as_slice().is_empty());
+    assert_eq!(output.as_slice(), []);
     assert!(engine.claim_dispatch(deadline, intent.command_id).is_err());
 }
 

@@ -151,7 +151,7 @@ mod tests {
                 .kind(),
             PortErrorKind::Auth
         );
-        assert!(driver.transmitted().is_empty());
+        assert_eq!(driver.transmitted(), []);
         driver.transmit(approve(intent), now).expect("authorized");
         assert_eq!(
             driver

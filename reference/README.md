@@ -27,7 +27,7 @@ Record a session with `--flight-path <new.db>` on `demo-ctl actuator step`; veri
 ## One-time provisioning from this directory
 
 Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny, cargo-machete, cargo-fuzz, cargo-mutants, cargo-public-api and cargo-llvm-cov with an `llvm-tools-preview` component.
-Keep the sibling `assurance/` directory with this checkout. The tools build with Rust 1.99.1. The product uses 1.96.1.
+Keep the sibling `assurance/` directory with this checkout. The tools build with Rust 1.99.1. The product uses 1.100.1.
 The isolated lint uses a dated nightly; Miri and fuzzing use the `nightly` toolchain.
 
 ```bash

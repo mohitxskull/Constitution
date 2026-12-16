@@ -7,15 +7,17 @@ pub test_support::EmitOutcome::Coalesced::retained: test_support::TelemetryRecor
 pub test_support::EmitOutcome::Halted(test_support::TelemetryRecord)
 pub test_support::EmitOutcome::Rejected(test_support::TelemetryRecord)
 impl core::clone::Clone for test_support::EmitOutcome
-pub fn test_support::EmitOutcome::clone(&self) -> test_support::EmitOutcome
+pub fn test_support::EmitOutcome::clone(&self) -> Self
 impl core::cmp::Eq for test_support::EmitOutcome
 impl core::cmp::PartialEq for test_support::EmitOutcome
-pub fn test_support::EmitOutcome::eq(&self, &test_support::EmitOutcome) -> bool
+pub fn test_support::EmitOutcome::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::EmitOutcome
 pub fn test_support::EmitOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::EmitOutcome
 impl core::marker::StructuralPartialEq for test_support::EmitOutcome
+impl core::marker::Forget for test_support::EmitOutcome
 impl core::marker::Freeze for test_support::EmitOutcome
+impl core::marker::Move for test_support::EmitOutcome
 impl core::marker::Send for test_support::EmitOutcome
 impl core::marker::Sync for test_support::EmitOutcome
 impl core::marker::Unpin for test_support::EmitOutcome
@@ -26,15 +28,17 @@ pub enum test_support::ErrorKind
 pub test_support::ErrorKind::LabelCountExceeded
 pub test_support::ErrorKind::SeriesCapacityExceeded
 impl core::clone::Clone for test_support::ErrorKind
-pub fn test_support::ErrorKind::clone(&self) -> test_support::ErrorKind
+pub fn test_support::ErrorKind::clone(&self) -> Self
 impl core::cmp::Eq for test_support::ErrorKind
 impl core::cmp::PartialEq for test_support::ErrorKind
-pub fn test_support::ErrorKind::eq(&self, &test_support::ErrorKind) -> bool
+pub fn test_support::ErrorKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::ErrorKind
 pub fn test_support::ErrorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::ErrorKind
 impl core::marker::StructuralPartialEq for test_support::ErrorKind
+impl core::marker::Forget for test_support::ErrorKind
 impl core::marker::Freeze for test_support::ErrorKind
+impl core::marker::Move for test_support::ErrorKind
 impl core::marker::Send for test_support::ErrorKind
 impl core::marker::Sync for test_support::ErrorKind
 impl core::marker::Unpin for test_support::ErrorKind
@@ -46,21 +50,23 @@ pub test_support::Label::Global
 pub test_support::Label::Outcome(test_support::Outcome)
 pub test_support::Label::Severity(test_support::Severity)
 impl core::clone::Clone for test_support::Label
-pub fn test_support::Label::clone(&self) -> test_support::Label
+pub fn test_support::Label::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Label
 impl core::cmp::Ord for test_support::Label
-pub fn test_support::Label::cmp(&self, &test_support::Label) -> core::cmp::Ordering
+pub fn test_support::Label::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::Label
-pub fn test_support::Label::eq(&self, &test_support::Label) -> bool
+pub fn test_support::Label::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::Label
-pub fn test_support::Label::partial_cmp(&self, &test_support::Label) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::Label::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::Label
 pub fn test_support::Label::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::Label
 pub fn test_support::Label::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Label
 impl core::marker::StructuralPartialEq for test_support::Label
+impl core::marker::Forget for test_support::Label
 impl core::marker::Freeze for test_support::Label
+impl core::marker::Move for test_support::Label
 impl core::marker::Send for test_support::Label
 impl core::marker::Sync for test_support::Label
 impl core::marker::Unpin for test_support::Label
@@ -75,19 +81,21 @@ pub test_support::Metric::StepProcessed
 impl test_support::Metric
 pub const fn test_support::Metric::name(self) -> &'static str
 impl core::clone::Clone for test_support::Metric
-pub fn test_support::Metric::clone(&self) -> test_support::Metric
+pub fn test_support::Metric::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Metric
 impl core::cmp::Ord for test_support::Metric
-pub fn test_support::Metric::cmp(&self, &test_support::Metric) -> core::cmp::Ordering
+pub fn test_support::Metric::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::Metric
-pub fn test_support::Metric::eq(&self, &test_support::Metric) -> bool
+pub fn test_support::Metric::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::Metric
-pub fn test_support::Metric::partial_cmp(&self, &test_support::Metric) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::Metric::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::Metric
 pub fn test_support::Metric::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Metric
 impl core::marker::StructuralPartialEq for test_support::Metric
+impl core::marker::Forget for test_support::Metric
 impl core::marker::Freeze for test_support::Metric
+impl core::marker::Move for test_support::Metric
 impl core::marker::Send for test_support::Metric
 impl core::marker::Sync for test_support::Metric
 impl core::marker::Unpin for test_support::Metric
@@ -100,21 +108,23 @@ pub test_support::Outcome::Coalesced
 pub test_support::Outcome::Halted
 pub test_support::Outcome::Rejected
 impl core::clone::Clone for test_support::Outcome
-pub fn test_support::Outcome::clone(&self) -> test_support::Outcome
+pub fn test_support::Outcome::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Outcome
 impl core::cmp::Ord for test_support::Outcome
-pub fn test_support::Outcome::cmp(&self, &test_support::Outcome) -> core::cmp::Ordering
+pub fn test_support::Outcome::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::Outcome
-pub fn test_support::Outcome::eq(&self, &test_support::Outcome) -> bool
+pub fn test_support::Outcome::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::Outcome
-pub fn test_support::Outcome::partial_cmp(&self, &test_support::Outcome) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::Outcome::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::Outcome
 pub fn test_support::Outcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::Outcome
 pub fn test_support::Outcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Outcome
 impl core::marker::StructuralPartialEq for test_support::Outcome
+impl core::marker::Forget for test_support::Outcome
 impl core::marker::Freeze for test_support::Outcome
+impl core::marker::Move for test_support::Outcome
 impl core::marker::Send for test_support::Outcome
 impl core::marker::Sync for test_support::Outcome
 impl core::marker::Unpin for test_support::Outcome
@@ -126,15 +136,17 @@ pub test_support::OverflowPolicy::CoalesceLatest
 pub test_support::OverflowPolicy::FailSafeHalt
 pub test_support::OverflowPolicy::RejectAtIngress
 impl core::clone::Clone for test_support::OverflowPolicy
-pub fn test_support::OverflowPolicy::clone(&self) -> test_support::OverflowPolicy
+pub fn test_support::OverflowPolicy::clone(&self) -> Self
 impl core::cmp::Eq for test_support::OverflowPolicy
 impl core::cmp::PartialEq for test_support::OverflowPolicy
-pub fn test_support::OverflowPolicy::eq(&self, &test_support::OverflowPolicy) -> bool
+pub fn test_support::OverflowPolicy::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::OverflowPolicy
 pub fn test_support::OverflowPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::OverflowPolicy
 impl core::marker::StructuralPartialEq for test_support::OverflowPolicy
+impl core::marker::Forget for test_support::OverflowPolicy
 impl core::marker::Freeze for test_support::OverflowPolicy
+impl core::marker::Move for test_support::OverflowPolicy
 impl core::marker::Send for test_support::OverflowPolicy
 impl core::marker::Sync for test_support::OverflowPolicy
 impl core::marker::Unpin for test_support::OverflowPolicy
@@ -146,21 +158,23 @@ pub test_support::Severity::Fault
 pub test_support::Severity::Info
 pub test_support::Severity::Warning
 impl core::clone::Clone for test_support::Severity
-pub fn test_support::Severity::clone(&self) -> test_support::Severity
+pub fn test_support::Severity::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Severity
 impl core::cmp::Ord for test_support::Severity
-pub fn test_support::Severity::cmp(&self, &test_support::Severity) -> core::cmp::Ordering
+pub fn test_support::Severity::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::Severity
-pub fn test_support::Severity::eq(&self, &test_support::Severity) -> bool
+pub fn test_support::Severity::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::Severity
-pub fn test_support::Severity::partial_cmp(&self, &test_support::Severity) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::Severity::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::Severity
 pub fn test_support::Severity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::Severity
 pub fn test_support::Severity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Severity
 impl core::marker::StructuralPartialEq for test_support::Severity
+impl core::marker::Forget for test_support::Severity
 impl core::marker::Freeze for test_support::Severity
+impl core::marker::Move for test_support::Severity
 impl core::marker::Send for test_support::Severity
 impl core::marker::Sync for test_support::Severity
 impl core::marker::Unpin for test_support::Severity
@@ -173,15 +187,17 @@ pub const fn test_support::DrainSummary::drained(&self) -> u64
 pub const fn test_support::DrainSummary::dropped(&self) -> u64
 pub const fn test_support::DrainSummary::halted(&self) -> bool
 impl core::clone::Clone for test_support::DrainSummary
-pub fn test_support::DrainSummary::clone(&self) -> test_support::DrainSummary
+pub fn test_support::DrainSummary::clone(&self) -> Self
 impl core::cmp::Eq for test_support::DrainSummary
 impl core::cmp::PartialEq for test_support::DrainSummary
-pub fn test_support::DrainSummary::eq(&self, &test_support::DrainSummary) -> bool
+pub fn test_support::DrainSummary::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::DrainSummary
 pub fn test_support::DrainSummary::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::DrainSummary
 impl core::marker::StructuralPartialEq for test_support::DrainSummary
+impl core::marker::Forget for test_support::DrainSummary
 impl core::marker::Freeze for test_support::DrainSummary
+impl core::marker::Move for test_support::DrainSummary
 impl core::marker::Send for test_support::DrainSummary
 impl core::marker::Sync for test_support::DrainSummary
 impl core::marker::Unpin for test_support::DrainSummary
@@ -194,10 +210,10 @@ pub const fn test_support::Error::kind(&self) -> test_support::ErrorKind
 pub const fn test_support::Error::limit(&self) -> usize
 pub const fn test_support::Error::new(test_support::ErrorKind, usize) -> Self
 impl core::clone::Clone for test_support::Error
-pub fn test_support::Error::clone(&self) -> test_support::Error
+pub fn test_support::Error::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Error
 impl core::cmp::PartialEq for test_support::Error
-pub fn test_support::Error::eq(&self, &test_support::Error) -> bool
+pub fn test_support::Error::eq(&self, &Self) -> bool
 impl core::error::Error for test_support::Error
 impl core::fmt::Debug for test_support::Error
 pub fn test_support::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -205,7 +221,9 @@ impl core::fmt::Display for test_support::Error
 pub fn test_support::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Error
 impl core::marker::StructuralPartialEq for test_support::Error
+impl core::marker::Forget for test_support::Error
 impl core::marker::Freeze for test_support::Error
+impl core::marker::Move for test_support::Error
 impl core::marker::Send for test_support::Error
 impl core::marker::Sync for test_support::Error
 impl core::marker::Unpin for test_support::Error
@@ -218,21 +236,23 @@ pub fn test_support::LabelSet::is_empty(&self) -> bool
 pub fn test_support::LabelSet::len(&self) -> usize
 pub fn test_support::LabelSet::try_from_slice(&[test_support::Label]) -> core::result::Result<Self, test_support::Error>
 impl core::clone::Clone for test_support::LabelSet
-pub fn test_support::LabelSet::clone(&self) -> test_support::LabelSet
+pub fn test_support::LabelSet::clone(&self) -> Self
 impl core::cmp::Eq for test_support::LabelSet
 impl core::cmp::Ord for test_support::LabelSet
-pub fn test_support::LabelSet::cmp(&self, &test_support::LabelSet) -> core::cmp::Ordering
+pub fn test_support::LabelSet::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::LabelSet
-pub fn test_support::LabelSet::eq(&self, &test_support::LabelSet) -> bool
+pub fn test_support::LabelSet::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::LabelSet
-pub fn test_support::LabelSet::partial_cmp(&self, &test_support::LabelSet) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::LabelSet::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::LabelSet
 pub fn test_support::LabelSet::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::LabelSet
 pub fn test_support::LabelSet::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::LabelSet
 impl core::marker::StructuralPartialEq for test_support::LabelSet
+impl core::marker::Forget for test_support::LabelSet
 impl core::marker::Freeze for test_support::LabelSet
+impl core::marker::Move for test_support::LabelSet
 impl core::marker::Send for test_support::LabelSet
 impl core::marker::Sync for test_support::LabelSet
 impl core::marker::Unpin for test_support::LabelSet
@@ -250,7 +270,9 @@ impl core::default::Default for test_support::MetricRegistry
 pub fn test_support::MetricRegistry::default() -> Self
 impl core::fmt::Debug for test_support::MetricRegistry
 pub fn test_support::MetricRegistry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for test_support::MetricRegistry
 impl core::marker::Freeze for test_support::MetricRegistry
+impl core::marker::Move for test_support::MetricRegistry
 impl core::marker::Send for test_support::MetricRegistry
 impl core::marker::Sync for test_support::MetricRegistry
 impl core::marker::Unpin for test_support::MetricRegistry
@@ -263,21 +285,23 @@ pub const fn test_support::Series::count(&self) -> u64
 pub const fn test_support::Series::labels(&self) -> test_support::LabelSet
 pub const fn test_support::Series::metric(&self) -> test_support::Metric
 impl core::clone::Clone for test_support::Series
-pub fn test_support::Series::clone(&self) -> test_support::Series
+pub fn test_support::Series::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Series
 impl core::cmp::Ord for test_support::Series
-pub fn test_support::Series::cmp(&self, &test_support::Series) -> core::cmp::Ordering
+pub fn test_support::Series::cmp(&self, &Self) -> core::cmp::Ordering
 impl core::cmp::PartialEq for test_support::Series
-pub fn test_support::Series::eq(&self, &test_support::Series) -> bool
+pub fn test_support::Series::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for test_support::Series
-pub fn test_support::Series::partial_cmp(&self, &test_support::Series) -> core::option::Option<core::cmp::Ordering>
+pub fn test_support::Series::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for test_support::Series
 pub fn test_support::Series::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::Series
 pub fn test_support::Series::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::Series
 impl core::marker::StructuralPartialEq for test_support::Series
+impl core::marker::Forget for test_support::Series
 impl core::marker::Freeze for test_support::Series
+impl core::marker::Move for test_support::Series
 impl core::marker::Send for test_support::Series
 impl core::marker::Sync for test_support::Series
 impl core::marker::Unpin for test_support::Series
@@ -290,10 +314,10 @@ pub fn test_support::Snapshot::is_empty(&self) -> bool
 pub fn test_support::Snapshot::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = &test_support::Series> + '_
 pub fn test_support::Snapshot::len(&self) -> usize
 impl core::clone::Clone for test_support::Snapshot
-pub fn test_support::Snapshot::clone(&self) -> test_support::Snapshot
+pub fn test_support::Snapshot::clone(&self) -> Self
 impl core::cmp::Eq for test_support::Snapshot
 impl core::cmp::PartialEq for test_support::Snapshot
-pub fn test_support::Snapshot::eq(&self, &test_support::Snapshot) -> bool
+pub fn test_support::Snapshot::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::Snapshot
 pub fn test_support::Snapshot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::Snapshot
@@ -303,7 +327,9 @@ impl<'a> core::iter::traits::collect::IntoIterator for &'a test_support::Snapsho
 pub type &'a test_support::Snapshot::IntoIter = core::iter::adapters::flatten::Flatten<core::slice::iter::Iter<'a, core::option::Option<test_support::Series>>>
 pub type &'a test_support::Snapshot::Item = &'a test_support::Series
 pub fn &'a test_support::Snapshot::into_iter(self) -> Self::IntoIter
+impl core::marker::Forget for test_support::Snapshot
 impl core::marker::Freeze for test_support::Snapshot
+impl core::marker::Move for test_support::Snapshot
 impl core::marker::Send for test_support::Snapshot
 impl core::marker::Sync for test_support::Snapshot
 impl core::marker::Unpin for test_support::Snapshot
@@ -318,17 +344,19 @@ pub const fn test_support::TelemetryRecord::sequence(&self) -> u64
 pub const fn test_support::TelemetryRecord::severity(&self) -> test_support::Severity
 pub const fn test_support::TelemetryRecord::value(&self) -> u64
 impl core::clone::Clone for test_support::TelemetryRecord
-pub fn test_support::TelemetryRecord::clone(&self) -> test_support::TelemetryRecord
+pub fn test_support::TelemetryRecord::clone(&self) -> Self
 impl core::cmp::Eq for test_support::TelemetryRecord
 impl core::cmp::PartialEq for test_support::TelemetryRecord
-pub fn test_support::TelemetryRecord::eq(&self, &test_support::TelemetryRecord) -> bool
+pub fn test_support::TelemetryRecord::eq(&self, &Self) -> bool
 impl core::fmt::Debug for test_support::TelemetryRecord
 pub fn test_support::TelemetryRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for test_support::TelemetryRecord
 pub fn test_support::TelemetryRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for test_support::TelemetryRecord
 impl core::marker::StructuralPartialEq for test_support::TelemetryRecord
+impl core::marker::Forget for test_support::TelemetryRecord
 impl core::marker::Freeze for test_support::TelemetryRecord
+impl core::marker::Move for test_support::TelemetryRecord
 impl core::marker::Send for test_support::TelemetryRecord
 impl core::marker::Sync for test_support::TelemetryRecord
 impl core::marker::Unpin for test_support::TelemetryRecord
@@ -345,7 +373,9 @@ pub fn test_support::TelemetryRing::new(usize, test_support::OverflowPolicy) -> 
 pub const fn test_support::TelemetryRing::policy(&self) -> test_support::OverflowPolicy
 impl core::fmt::Debug for test_support::TelemetryRing
 pub fn test_support::TelemetryRing::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for test_support::TelemetryRing
 impl !core::marker::Freeze for test_support::TelemetryRing
+impl core::marker::Move for test_support::TelemetryRing
 impl core::marker::Send for test_support::TelemetryRing
 impl !core::marker::Sync for test_support::TelemetryRing
 impl core::marker::Unpin for test_support::TelemetryRing
