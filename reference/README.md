@@ -13,14 +13,16 @@ cargo xtask verify   # Pre-commit gate: clippy, rustdoc, doctests, nextest, DST,
 cargo xtask semantic # Dylint controls and domain lint
 cargo xtask proofs   # Kani proofs of L0 bounds, handles, leases and terminals
 cargo xtask mutants  # Mutation-test L0 (nightly lane)
-cargo xtask ci       # verify + semantic + Miri + release build of demo-ctl
+cargo xtask fuzz     # Seeded wire-decoder fuzz smoke
+cargo xtask ci       # verify + semantic + Miri + fuzz + release build of demo-ctl
 ```
 
 ## One-time provisioning from this directory
 
-Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny
-and cargo-machete. Keep the sibling `assurance/` directory with this checkout.
-The tools build with Rust 1.99.1. The product uses 1.96.1. The isolated lint uses a dated nightly.
+Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny,
+cargo-machete, cargo-fuzz and cargo-mutants. Keep the sibling `assurance/` directory with this
+checkout. The tools build with Rust 1.99.1. The product uses 1.96.1. The isolated lint uses a
+dated nightly; Miri and fuzzing use the `nightly` toolchain.
 
 ```bash
 set -e

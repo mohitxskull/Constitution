@@ -23,12 +23,13 @@ fn main() -> ExitCode {
         Some("semantic") => assurance::run(&root),
         Some("proofs") => run_proofs(&root),
         Some("mutants") => run_mutants(&root),
+        Some("fuzz") => run_fuzz(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|ci>`",
         )),
     };
     match result {
@@ -142,6 +143,45 @@ fn run_mutants(root: &Path) -> Result<(), Error> {
     run_command(root, "cargo", &["mutants", "-p", "demo-core"])
 }
 
+fn fuzz_error(path: &Path, err: &std::io::Error) -> Error {
+    Error::new(
+        ErrorKind::CommandFailed,
+        "VER-05",
+        format!("{}: {err}", path.display()),
+        "check the committed fuzz seeds and a writable target directory",
+    )
+}
+
+fn run_fuzz(root: &Path) -> Result<(), Error> {
+    let seeds = root.join("fuzz/seeds/decode_frame");
+    let corpus = root.join("target/fuzz-corpus/decode_frame");
+    std::fs::create_dir_all(&corpus).map_err(|err| fuzz_error(&corpus, &err))?;
+    for entry in std::fs::read_dir(&seeds).map_err(|err| fuzz_error(&seeds, &err))? {
+        let entry = entry.map_err(|err| fuzz_error(&seeds, &err))?;
+        std::fs::copy(entry.path(), corpus.join(entry.file_name()))
+            .map_err(|err| fuzz_error(&corpus, &err))?;
+    }
+    let corpus = corpus.to_str().ok_or_else(|| {
+        fuzz_error(
+            &corpus,
+            &std::io::Error::from(std::io::ErrorKind::InvalidData),
+        )
+    })?;
+    run_command(
+        root,
+        "cargo",
+        &[
+            "+nightly",
+            "fuzz",
+            "run",
+            "decode_frame",
+            corpus,
+            "--",
+            "-runs=2000",
+        ],
+    )
+}
+
 fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
@@ -172,6 +212,7 @@ fn run_ci(root: &Path) -> Result<(), Error> {
             "demo-engine-control",
         ],
     )?;
+    run_fuzz(root)?;
     run_command(
         root,
         "cargo",
