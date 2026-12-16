@@ -77,7 +77,9 @@
   - *Zero-override safety invariants* admit **no** waivers, suppressions, or allowlists:
     `unsafe_code = "forbid"`, diamond sibling DAG isolation, persist-before-effect, value-consumed
     capability permits, checked domain math, zero silent `Result` discards, zero `#[deprecated]`,
-    and zero `mod.rs` files.
+    zero `mod.rs` files, zero unmanifested native artifacts or unbound statements ([MOD-08],
+    [STOR-07]), zero hot-path allocation ([MEM-01]), and non-wrapping arena generations
+    ([MEM-02]).
   - *Scoped tool annotations* are permitted **only** where explicitly enumerated by this document:
     `#[expect(lint, reason = "...")]` (§14), `#[mutants::skip]` with an inline equivalence proof
     (§13), `#[ignore = "contract-lane"]` on live external probes (§13), and time-boxed 24h
@@ -164,6 +166,9 @@
   repositories must change architecture or artifacts. A **minor** version adds or clarifies
   requirements that a conforming repository already satisfies, including reference repairs.
   Amendments follow §21 owner review and record their version rationale in `CHANGELOG.md`.
+  Rule IDs are permanent: an ID is never reused or renumbered, a retired rule remains
+  documented as retired with its ID, and a new rule takes the next free number in its
+  namespace.
 
 ---
 
@@ -256,6 +261,7 @@ impl Engine {
 ├── clippy.toml                      # function line (80), arg (5), complexity (15), test thresholds
 ├── deny.toml                        # cargo-deny: licenses, advisories, prod multiple-versions=deny
 ├── CONSTITUTION.md                  # sole normative architectural and code-quality law
+├── CHANGELOG.md                     # per-edition deltas and version rationale ([CHAR-11])
 ├── AGENTS.md                        # 3-line auto-binding pointer to CONSTITUTION.md
 ├── README.md                        # <= 50 lines: system identity + cargo xtask commands ONLY
 ├── bins/                            # L3 deployment binaries (prefix-free dirs; pkg: <project>-<role>)
@@ -304,7 +310,8 @@ impl Engine {
   `Cargo.toml` `package.name` uses `<project>-<folder>` (preventing `::core` shadowing and
   binary name collisions). Every fallible crate puts its single error taxonomy in `src/error.rs`;
   `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or `client.rs`), `error.rs`, and
-  `schema.rs` plus `migrations/` when the target persists state; `L2b`
+  `schema.rs` plus `migrations/`, `sql/` and `resources/` when the target persists state or owns
+  native artifacts; `L2b`
   separates `config.rs`, `state.rs`, `step.rs`, `interlock.rs`, `reconcile.rs`, `error.rs`; `L3`
   separates `main.rs` (<= 50 SLOC), `cli.rs`, `config.rs`, `run.rs`, `output.rs`.
 - **[ARCH-08] `[arch-gate]` Workspace inheritance, crate metadata & automatic discovery:** Root
@@ -405,17 +412,24 @@ impl Engine {
   manifest itself. Config parses once at startup in `bins/*/src/config.rs`;
   `std::env::var` outside `bins/*` is forbidden.
 - **[MOD-08] `[arch-gate][test][review]` Foreign-language program text stays in native artifacts:**
-  Rust source contains no foreign-language program text outside comments. SQL, JSON or TOML
-  text that a runtime interpreter parses or executes lives in a file with that language's
-  canonical extension in a §1.2-declared directory under its owning crate, is loaded with
+  Rust source contains no foreign-language program text outside comments, except
+  operator-facing `--help`/`after_help`/`Error` `Display` text and documented CLI examples
+  ([CLI-02], [CLI-03]), which are inert prose. SQL, JSON or TOML text that a runtime
+  interpreter parses or executes lives in a file with that language's canonical extension in a
+  §1.2-declared directory under its owning crate, is loaded with
   `include_str!`/`include_bytes!` into one named `const`, and never appears as a string
-  literal or macro-embedded payload. Other languages require a pinned native parser declared
+  literal or macro-embedded payload. The interpreter entry points are owned by this table and
+  extend only by amending it: `rusqlite::{execute, execute_batch, query_row, prepare}` for
+  `sql`; `serde_json::{from_str, from_slice}` for `json`; `toml::from_str` for `toml`. Other languages require a pinned native parser declared
   in §14.2 before they may be embedded. Inert golden bytes stay in `fixtures/` under [MOD-07].
   Production artifacts are immutable at runtime, size-bounded, and versioned with the binary.
   Rust tests in the owning crate parse every JSON/TOML document and prepare every SQL
   statement against the migrated schema before first use. `verify` runs each artifact through
   its native parser or formatter. `arch-gate` checks the artifact inventory, extension
-  mapping and loading path ([LINT-03]).
+  mapping and loading path ([LINT-03]). Each artifact is size-capped per file and per
+  directory in the owning crate's `//! # Resource Budget`, and every `sql/`/`resources/`
+  directory carries a `MANIFEST.sha256` verified like `fixtures/` ([MOD-07]); a changed
+  artifact updates its digest in the same diff.
   Detecting literal arguments at interpreter entry points requires resolved types. Until a
   compiler late pass with positive and negative controls enforces it, an independent reviewer
   inspects every declared interpreter entry point and certifies the result in §22. Record the
@@ -1008,6 +1022,11 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
   `SOURCE_DATE_EPOCH` from the signed commit, and runs twice into different target directories
   producing identical binary digests. The release manifest records the digest and attaches a
   `cargo-auditable`/CycloneDX SBOM. A mismatch blocks release.
+- **[BLD-06] `[arch-gate][review]` Pinned native verification tools:** Every executable that
+  verifies artifacts is version-asserted before use (`sqlite3 --version` against one declared
+  minimum constant; `taplo` only when a TOML formatter check is required). Library parsers
+  (`serde_json`, `toml`) are pinned by `Cargo.lock`. Observed versions are recorded in release
+  evidence; a missing or older tool blocks the lane.
 
 ---
 
@@ -1203,7 +1222,7 @@ disallowed-methods = [
 | Lane | Trigger | Mandatory Checks |
 | :--- | :--- | :--- |
 | `quick` | Inner loop | `fmt --check`, affected `clippy -D warnings`, `arch-gate`, affected unit tests |
-| `verify` | Pre-commit | Per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, `nextest`, `arch-gate` + live-needle self-tests, native artifact lint (`sqlite3` prepare, `taplo`, `serde_json`), DST (>= 256 seeds), flight-recorder replay, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo deny --offline --exclude-dev check bans` + `licenses sources`, `cargo-machete` |
+| `verify` | Pre-commit | Per-binary `clippy -D warnings`, `cargo doc --workspace --no-deps --document-private-items`, `cargo test --doc`, `nextest`, `arch-gate` + live-needle self-tests, native artifact lint (`sqlite3` prepare, `serde_json`, `toml`), DST (>= 256 seeds), flight-recorder replay, `assert_zero_alloc`, `fixtures/MANIFEST.sha256`, `cargo deny --offline --exclude-dev check bans` + `licenses sources`, `cargo-machete` |
 | `ci` | Every PR / merge (build-up scope per §22) | `verify` + Dylint domain checks and controls (§14.1), Miri (`L0`/`L2b`), `trybuild` capability/typestate proofs, `kill -9` crash matrix, CLI `--output json` & `--dry-run` contracts, golden wire/hash vectors, `cargo-public-api`, diff `cargo-mutants`, coverage floors, fuzz smoke |
 | `nightly` | Scheduled | Full `cargo-mutants`, `kani` proofs on `L0`, DST (>= 10,000 seeds), sustained `cargo-fuzz`, Loom, `cargo hack --feature-powerset`, `cargo llvm-lines`, instruction-count & latency benchmarks, `cargo-udeps`, `cargo-audit`, `cargo-geiger` |
 | `contract` | Scheduled / operator | Read-only external system/hardware contract probes |
@@ -1242,6 +1261,7 @@ disallowed-methods = [
 | **Wire Framing & Role Matrix** | `//!` header of `crates/adapter-*/src/codec.rs` | Directly above `FRAME_BYTES_MAX` and endian codecs |
 | **Active Design Decisions** | `//! # Design Decisions` on owning module; `# Why:` in `Cargo.toml` | Updated in the exact same diff as code |
 | **Operator Recovery Procedures** | `bins/ctl/src/cli.rs` `--help`/`after_help` + `Error` `Display` | Compiled into the production binary; CLI-tested |
+| **Storage Schema, Migration History & Statement Inventory** | `adapter-*/migrations/*.sql`, `src/schema.rs`, `sql/` | Checksum table + object inventory + prepared statements ([STOR-07]) |
 
 - **[DOC-02] `[rustdoc][review]` Comment craft:** Every `pub` item begins with a ~15-word summary,
   `# Errors`/`# Panics`/`# Invariants`, intra-doc bracket links, and `#[doc(inline)]` on facade
@@ -1422,6 +1442,11 @@ disallowed-methods = [
   demonstrating the previous binary can read the resulting state and reconcile intervening
   effects. Otherwise rehearse forward recovery under containment. Never restore a snapshot
   without reconciling external commitments before resuming dispatch.
+- **[GOV-06] `[arch-gate][review]` Self-verifying constitution amendments:** Every amendment
+  passes a mechanical integrity check before merge: rule IDs are unique and defined once, every
+  rule ID and section cross-reference resolves, headings and table-of-contents anchors match, and the
+  checker has live-needle controls proving it rejects an undefined rule, a dangling section and a
+  duplicate ID. The pinned gate version and checker output are recorded with the amendment.
 
 ---
 
@@ -1436,9 +1461,9 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
   that stage. Stage 0 lands the pinned baseline, sanitized fixtures and `[HAZ-*]`/`[INV-*]`
   seeds before structural work begins ([CHAR-08], [CHAR-12]). Existing controls cannot be
   downgraded.
-- **Production PRs** require all 25 checks and the union of applicable §21 change gates.
+- **Production PRs** require all checks in scope and the union of applicable §21 change gates.
   Review release controls in checks 1 and 25 against the proposed change.
-- **Stage 3 and deployment** require all 25 checks against the exact release candidate,
+- **Stage 3 and deployment** require all checks in scope against the exact release candidate,
   including actual release results and recovery evidence. PR approval alone cannot authorize
   deployment. Emergency containment follows §21 without conferring release approval.
 
