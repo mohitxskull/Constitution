@@ -1,6 +1,26 @@
 # Critical-Systems Rust Codebase Constitution
 
-[CONSTITUTION.md](./CONSTITUTION.md) v4.0 defines the critical-systems Rust standard. The [reference workspace](./reference/) demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri, public-API and coverage checks, a fuzz smoke run and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v4.0 is the normative standard for new high-consequence Rust systems. [reference/](./reference/) is its executable foundation.
+
+## What this is
+
+A complete foundation for a critical-systems Rust project: the law, the architecture (diamond DAG, Sans-IO engines, zero-dependency `L0`), an executable architecture gate, and the assurance harness that proves them.
+
+## What you get
+
+- A standalone generated workspace: `cargo xtask new --name <project> --destination <path>`.
+- `arch-gate` plus a conformance ledger that reject architecture drift.
+- Compiler-checked in-source specifications; no external documentation tree.
+- Offline crash, tamper, replay, capacity and clock-fault tests, DST and a zero-alloc proof.
+- A keyed audit chain with a verified checkpoint, startup POST checks, bounded telemetry and metrics.
+- Reproducible release evidence: manifest, CycloneDX SBOM and OpenSSH signing commands.
+
+## What it is not
+
+- Not a certification. DO-178C, ISO 26262, IEC 62304 and FIPS 140-3 artifacts are external (`[CHAR-02]`).
+- Not a retrofit kit. Only new systems authored under the constitution can be certified (`[CHAR-01]`).
+- Not a library to add as a dependency. It is a workspace foundation you generate, own and fork.
+- Not a substitute for independent §22 review, domain hazard analysis or HSM-backed key custody.
 
 ## Start a new system
 
@@ -25,23 +45,6 @@ cargo xtask verify    # workspace Clippy, rustdoc, doctests, nextest, DST, deny,
 cargo xtask ci        # verify, semantic controls, domain lint and release build
 ```
 
-## Durable local simulation
+## Documentation
 
-From `reference/` after `cargo xtask ci`, run the second command twice with the same database in a trusted directory.
-
-```bash
-journal_dir=$(mktemp -d) # once per demonstration
-target/release/demo-ctl actuator step --step-mm 10 --journal-path "$journal_dir/demo.db" --command-id 51 --output json
-```
-
-The SQLite row is the simulated effect. The first call reports one new effect and replay
-reports zero. After interruption retry the original ID and step before new work.
-Keep the database and its WAL together. A missing file creates a fresh journal.
-Unix tests cover process death at four commit boundaries. External delivery and power loss
-require separate evidence.
-
-## Operational Prompts
-
-- **Plan (`§0.3` / `[CHAR-07]`):** `Read CONSTITUTION.md. Author the compiling .rs specification skeleton (L0 //! # Glossary, //! # Threat Model, //! # Resource Budget, state transition matrices, [INV-*] IDs, documented signatures) passing cargo doc --workspace --no-deps --document-private-items before writing function bodies.`
-- **Converge (`§0.3` / `[CHAR-08]`):** `Bring this repo to Stage 3 compliance with CONSTITUTION.md bottom-up (L0 -> L1 -> L2a || L2b -> L3 + xtask/arch-gate) with §0.4 hazard evidence, a verified §14.2 release and independent §22 approval.`
-- **Audit (`§22`):** `Act as an independent adversarial reviewer against CONSTITUTION.md. Cite every defect as [RULE-ID] path:line — failure mode — required fix and certify every §22 check in scope.`
+The law is [CONSTITUTION.md](./CONSTITUTION.md). Everything else lives in crate `//!` headers and compiled CLI `--help` output; [AGENTS.md](./AGENTS.md) binds coding agents to the law.
