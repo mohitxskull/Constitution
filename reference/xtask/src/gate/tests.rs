@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::{
     check_agents_pointer, check_closed_root, check_constitution_version, check_fixtures_manifest,
-    check_readme_budget, manifest, source,
+    check_readme_budget, manifest, root, source,
 };
 
 #[test]
@@ -503,4 +503,23 @@ fn tokei_checks_coverage_and_nested_comment_classification() {
     let err = super::budget::check(&root, &[file]).expect_err("101 lines");
     assert_eq!(err.rule_id(), "BUD-01");
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn needle_dangling_constitution_reference_rejected() {
+    let dir = temp_dir("constitution_refs");
+    fs::write(
+        dir.join("CONSTITUTION.md"),
+        "> **Version:** 1.9\n\n**[ABC-01]** rule\n\nSee [ABC-02] and §1.1.\n\n## 1. Scope\n",
+    )
+    .expect("write constitution");
+    let err = root::check_constitution_integrity(&dir).expect_err("undefined rule");
+    assert_eq!(err.rule_id(), "CHAR-03");
+    fs::write(
+        dir.join("CONSTITUTION.md"),
+        "> **Version:** 1.9\n\n**[ABC-01]** rule\n\nSee [ABC-01], [INV-CORE-01] and §1.\n\n## 1. Scope\n",
+    )
+    .expect("write constitution");
+    root::check_constitution_integrity(&dir).expect("resolved references");
+    fs::remove_dir_all(dir).expect("cleanup");
 }

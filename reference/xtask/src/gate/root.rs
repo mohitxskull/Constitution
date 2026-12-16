@@ -124,3 +124,70 @@ pub fn check_readme_budget(root: &Path) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Verify every rule and section reference in `CONSTITUTION.md` resolves (`[CHAR-03]`).
+///
+/// Invariant and hazard IDs (`INV-*`, `HAZ-*`) are defined per adopting repository.
+pub fn check_constitution_integrity(root: &Path) -> Result<(), Error> {
+    let content = fs::read_to_string(root.join("CONSTITUTION.md")).map_err(|err| {
+        Error::gate(
+            "CHAR-03",
+            format!("read CONSTITUTION.md failed: {err}"),
+            "copy CONSTITUTION.md to repository root",
+        )
+    })?;
+    let mut defined = std::collections::BTreeSet::new();
+    let mut sections = std::collections::BTreeSet::new();
+    for line in content.lines() {
+        for fragment in line.split("**[").skip(1) {
+            if let Some(end) = fragment.find(']') {
+                defined.insert(fragment.get(..end).unwrap_or("").to_owned());
+            }
+        }
+        if line.starts_with('#') {
+            let token = line
+                .trim_start_matches('#')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('.');
+            if !token.is_empty() && token.chars().all(|ch| ch.is_ascii_digit() || ch == '.') {
+                sections.insert(token.to_owned());
+            }
+        }
+    }
+    for word in content.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')) {
+        if let Some((prefix, number)) = word.rsplit_once('-')
+            && prefix.len() >= 2
+            && prefix
+                .chars()
+                .all(|ch| ch.is_ascii_uppercase() || ch == '-')
+            && !prefix.starts_with("INV")
+            && !prefix.starts_with("HAZ")
+            && number.len() == 2
+            && number.chars().all(|ch| ch.is_ascii_digit())
+            && !defined.contains(word)
+        {
+            return Err(Error::gate(
+                "CHAR-03",
+                format!("undefined rule reference [{word}]"),
+                "define the rule or correct the reference",
+            ));
+        }
+    }
+    for fragment in content.split('§').skip(1) {
+        let reference: String = fragment
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+            .collect();
+        let reference = reference.trim_end_matches('.');
+        if reference.is_empty() || !sections.contains(reference) {
+            return Err(Error::gate(
+                "CHAR-03",
+                format!("undefined section reference §{reference}"),
+                "correct the cross-reference",
+            ));
+        }
+    }
+    Ok(())
+}

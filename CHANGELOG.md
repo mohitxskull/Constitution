@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## v1.9
+- Added an executable `CONSTITUTION.md` integrity check for rule and section cross-references, after repairing two dangling references, and raised the reference test count to 77.
 - Raised DST to 10,000 seeds with bit-exact replay of recorded actions after every step, and added an `xtask nightly` lane (sustained fuzzing, feature powerset, audit, mutation testing) that completed with zero surviving mutants and 42M fuzz executions.
 - Added canonical engine state encoding, a sealed SQLite flight journal, and a `demo-replay` verifier wired into the reference workspace; replay rejects unsealed or divergent sessions.
 - Added Kani proofs for bounded arithmetic, generational handle reuse, lease-bounded single-use claims and sealed terminal states; wired Miri for `L0`/`L2b` into the reference CI lane and mutation testing into an `xtask mutants` lane. All 60 core mutants are caught.

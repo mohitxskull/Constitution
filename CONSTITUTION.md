@@ -79,7 +79,7 @@
     and zero `mod.rs` files.
   - *Scoped tool annotations* are permitted **only** where explicitly enumerated by this document:
     `#[expect(lint, reason = "...")]` (§14), `#[mutants::skip]` with an inline equivalence proof
-    (§13.5), `#[ignore = "contract-lane"]` on live external probes (§13.5), and time-boxed 24h
+    (§13), `#[ignore = "contract-lane"]` on live external probes (§13), and time-boxed 24h
     emergency containment (§21). Any other deviation requires amending `CONSTITUTION.md` first via
     multi-owner approval (§21).
 
@@ -457,7 +457,7 @@ impl Engine {
   parameters (`fn actuate(cmd, true)`) and string tags in favor of enums; replace co-dependent
   `Option` fields with sum types. **Internal workspace enums (`L0`/`L1`/`L2b`) omit
   `#[non_exhaustive]`** so cross-crate matches remain 100% exhaustive without `_ =>` wildcards
-  (§15.1); apply `#[non_exhaustive]` *only* on externally published SDK crates. Map external wire
+  (§15); apply `#[non_exhaustive]` *only* on externally published SDK crates. Map external wire
   status codes one-by-one without wildcards collapsing unknown values (`Unknown`/`Ambiguous` with
   1 test per documented status).
 - **[SAFE-10] `[clippy][review]` Derive & conversion grammar:** Derive order: `Debug, Clone,
@@ -729,7 +729,7 @@ pub fn transition(
 - **[STOR-05] `[test]` Forward-only migrations, native snapshots & `kill -9` proof:** Migrations
   are numbered, transactional, checksummed, and tested against `N - 1` snapshots via
   `bins/migrate` (`<project>-migrate`). Backups use native consistent snapshot APIs, pass restore
-  drills, and prove crash safety under `kill -9` injection (§13.5).
+  drills, and prove crash safety under `kill -9` injection (§13).
 - **[STOR-06] `[test][review]` Recovery evidence at commit boundaries:** Define the
   authoritative evidence for each effect. Only when the effect itself commits in the same
   transaction as its receipt may receipt absence establish that the effect did not occur.
