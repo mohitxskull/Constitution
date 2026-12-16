@@ -13,5 +13,8 @@ readme = false
 demo-core.workspace = true
 demo-ports.workspace = true
 
+[dev-dependencies]
+dhat.workspace = true
+
 [lints]
 workspace = true

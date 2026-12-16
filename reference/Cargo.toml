@@ -30,6 +30,9 @@ tempfile = { version = "3.27", default-features = false }
 demo-adapter-sqlite = { path = "crates/adapter-sqlite" }
 # Why: Pin compiler diagnostics for rejected capability uses instead of accepting any compile error.
 trybuild = { version = "=1.0.125", default-features = false }
+# Why: Prove [MEM-01] zero hot-path allocation with a vetted external counting allocator in test
+# targets, instead of hand-writing `unsafe impl GlobalAlloc` inside workspace crates ([DEP-03]).
+dhat = { version = "0.3.3", default-features = false }
 # Why: Decode Tokei file reports structurally without linking its full language registry.
 serde_json = { version = "1", default-features = false, features = ["std"] }
 # Why: Parse full Rust syntax and visit nodes without matching examples in literals.

@@ -1,9 +1,15 @@
 //! [INV-ENG-01..04] Public engine traces for retries, revocation and effect ordering.
 #![cfg(test)]
 
+use std::process::Command;
+
 use demo_core::{CommandId, Digest, Intent, Millimeters, MonotonicNanos};
 use demo_engine_control::{Engine, EngineConfig, ErrorKind};
 use demo_ports::{InboundEvent, OutboundCommand, Outbox};
+
+// Why: dhat's vetted counting allocator proves [MEM-01] without `unsafe impl GlobalAlloc` here.
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn setup() -> (Engine, CommandId, Intent, Outbox) {
     let mut engine = Engine::new(EngineConfig::try_new(1, 10).expect("bounds"));
@@ -314,4 +320,124 @@ fn recorded_actions_replay_bit_exact_and_detect_tampering() {
     tampered[4] = Action::Step(MonotonicNanos::new(6), InboundEvent::Tick);
     let altered = recorded_states(&tampered).expect("altered run still succeeds");
     assert_ne!(altered.last(), recorded.last(), "tampering must diverge");
+}
+
+const OUTBOX_CAPACITY: usize = 2;
+
+/// Drive every hot-path branch once: submit, durable confirmation, dispatch handoff, timeout,
+/// ambiguous reconciliation on tick, confirmation, nominal tick, arena exhaustion and outbox
+/// exhaustion.
+fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
+    let command_id = intent.command_id;
+    engine
+        .step(NOW, InboundEvent::SubmitActuation(intent), output)
+        .expect("submit");
+    output.clear();
+    engine
+        .step(NOW, InboundEvent::IntentPersisted(intent), output)
+        .expect("persist");
+    output.clear();
+    let permit = engine.claim_dispatch(NOW, command_id).expect("claim");
+    assert_eq!(permit.consume(NOW).expect("live permit"), intent);
+    engine
+        .step(NOW, InboundEvent::BusTimedOut { command_id }, output)
+        .expect("timeout");
+    // The timeout query stays queued so this tick must roll back its partial batch.
+    let err = engine
+        .step(NOW, InboundEvent::Tick, output)
+        .expect_err("outbox full during tick");
+    assert_eq!(err.kind(), ErrorKind::OutboxFull);
+    output.clear();
+    engine
+        .step(NOW, InboundEvent::Tick, output)
+        .expect("ambiguous tick");
+    output.clear();
+    engine
+        .step(NOW, InboundEvent::BusConfirmed { command_id }, output)
+        .expect("confirm");
+    engine
+        .step(NOW, InboundEvent::Tick, output)
+        .expect("nominal tick");
+    output.clear();
+    let second = InboundEvent::SubmitActuation(Intent {
+        command_id: CommandId::try_new(2).expect("second id"),
+        ..intent
+    });
+    let err = engine.step(NOW, second, output).expect_err("arena full");
+    assert_eq!(err.kind(), ErrorKind::Domain);
+    output
+        .push(OutboundCommand::RenewWatchdog { now_mono_ns: NOW })
+        .expect("fill outbox");
+    output
+        .push(OutboundCommand::RenewWatchdog { now_mono_ns: NOW })
+        .expect("fill outbox");
+    let err = engine.step(NOW, second, output).expect_err("outbox full");
+    assert_eq!(err.kind(), ErrorKind::OutboxFull);
+    output.clear();
+}
+
+/// Whether no parallel test can allocate inside the measured section.
+///
+/// dhat's counters are process-global. `cargo nextest` runs one test per process with
+/// `--exact`, and `--test-threads=1` disables libtest's parallel worker pool; otherwise
+/// `engine_step_is_zero_alloc` re-executes itself in an isolated child process.
+fn runs_isolated() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    let threads_one = args.iter().any(|arg| arg == "--test-threads=1")
+        || args
+            .windows(2)
+            .any(|pair| matches!(pair, [flag, value] if flag == "--test-threads" && value == "1"));
+    threads_one
+        || (args.iter().any(|arg| arg == "--exact")
+            && args
+                .iter()
+                .any(|arg| arg.contains("engine_step_is_zero_alloc")))
+}
+
+/// [MEM-01] The engine hot path performs zero heap allocations.
+///
+/// dhat counts allocations process-wide, so measurement runs only when this test is alone:
+/// under `cargo nextest` (one process per test), with `--test-threads=1`, or in a child
+/// process this test re-executes when plain parallel `cargo test` would pollute the counter.
+#[test]
+fn engine_step_is_zero_alloc() {
+    if !runs_isolated() {
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "engine_step_is_zero_alloc",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .output()
+            .expect("spawn isolated measurement");
+        assert!(
+            output.status.success(),
+            "isolated measurement failed:\n{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    {
+        let (mut warm_engine, _, warm_intent, _) = setup();
+        let mut warm_output = Outbox::with_capacity_exact(OUTBOX_CAPACITY);
+        run_hot_path(&mut warm_engine, &mut warm_output, warm_intent);
+    }
+    let (mut engine, _, intent, _) = setup();
+    let mut output = Outbox::with_capacity_exact(OUTBOX_CAPACITY);
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let before = dhat::HeapStats::get();
+    run_hot_path(&mut engine, &mut output, intent);
+    let after = dhat::HeapStats::get();
+    assert_eq!(
+        after.total_blocks, before.total_blocks,
+        "hot path allocated blocks (before={}, after={})",
+        before.total_blocks, after.total_blocks
+    );
+    assert_eq!(
+        after.total_bytes, before.total_bytes,
+        "hot path allocated bytes (before={}, after={})",
+        before.total_bytes, after.total_bytes
+    );
 }
