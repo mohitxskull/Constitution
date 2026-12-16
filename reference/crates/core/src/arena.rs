@@ -186,6 +186,7 @@ mod tests {
             index: live.index,
             generation: NonZeroU32::MAX,
         };
+        assert_eq!(arena.retired_count(), 0);
         assert_eq!(arena.remove(last), Ok(7));
         assert_eq!(arena.retired_count(), 1);
         assert_eq!(
