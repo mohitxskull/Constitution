@@ -37,12 +37,13 @@ fn main() -> ExitCode {
         Some("nightly") => run_nightly(&root),
         Some("public-api") => run_public_api(&root),
         Some("coverage") => run_coverage(&root),
+        Some("reproducible") => run_reproducible(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|nightly|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|nightly|ci>`",
         )),
     };
     match result {
@@ -304,6 +305,69 @@ fn run_miri(root: &Path) -> Result<(), Error> {
             "demo-engine-control",
         ],
     )
+}
+
+fn reproducible_error(detail: impl Into<String>) -> Error {
+    Error::new(
+        ErrorKind::CommandFailed,
+        "BLD-05",
+        detail,
+        "keep the release build offline, locked and path-remapped",
+    )
+}
+
+fn run_reproducible(root: &Path) -> Result<(), Error> {
+    let epoch = Command::new("git")
+        .current_dir(root)
+        .args(["show", "-s", "--format=%ct", "HEAD"])
+        .output()
+        .map_err(|err| reproducible_error(format!("cannot read commit time: {err}")))?;
+    if !epoch.status.success() {
+        return Err(reproducible_error("git cannot resolve HEAD"));
+    }
+    let epoch = String::from_utf8_lossy(&epoch.stdout).trim().to_owned();
+    let source = root.to_str().unwrap_or(".");
+    let mut digests = Vec::new();
+    for target in ["target/reproducible-a", "target/reproducible-b"] {
+        let target_dir = root.join(target);
+        let remap_target = format!("--remap-path-prefix={}=/target", target_dir.display());
+        let remap_source = format!("--remap-path-prefix={source}=/constitution");
+        let flags = format!("-C link-arg=-fuse-ld=mold {remap_source} {remap_target}");
+        let status = Command::new("cargo")
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_INCREMENTAL", "0")
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .env("SOURCE_DATE_EPOCH", &epoch)
+            .env("RUSTFLAGS", flags)
+            .args([
+                "build",
+                "--locked",
+                "--offline",
+                "--release",
+                "-p",
+                "demo-ctl",
+            ])
+            .status()
+            .map_err(|err| reproducible_error(format!("cannot spawn cargo: {err}")))?;
+        if !status.success() {
+            return Err(reproducible_error(format!(
+                "release build in {} failed with {status}",
+                target_dir.display()
+            )));
+        }
+        let binary = target_dir.join("release/demo-ctl");
+        let bytes = std::fs::read(&binary)
+            .map_err(|err| reproducible_error(format!("read binary: {err}")))?;
+        digests.push(bytes);
+    }
+    if digests.first() == digests.get(1) {
+        Ok(())
+    } else {
+        Err(reproducible_error(
+            "release binaries differ across independent target directories",
+        ))
+    }
 }
 
 fn run_ci(root: &Path) -> Result<(), Error> {
