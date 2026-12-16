@@ -420,7 +420,9 @@ impl Engine {
   `include_str!`/`include_bytes!` into one named `const`, and never appears as a string
   literal or macro-embedded payload. The interpreter entry points are owned by this table and
   extend only by amending it: `rusqlite::{execute, execute_batch, query_row, prepare}` for
-  `sql`; `serde_json::{from_str, from_slice}` for `json`; `toml::from_str` for `toml`. Other languages require a pinned native parser declared
+  `sql`; `serde_json::{from_str, from_slice}` for `json`; `toml::from_str` for `toml`.
+  Test-only fault-injection statements that deliberately corrupt a schema to prove rejection
+  are exempt while local to the test that observes their effect. Other languages require a pinned native parser declared
   in §14.2 before they may be embedded. Inert golden bytes stay in `fixtures/` under [MOD-07].
   Production artifacts are immutable at runtime, size-bounded, and versioned with the binary.
   Rust tests in the owning crate parse every JSON/TOML document and prepare every SQL
