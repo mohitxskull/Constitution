@@ -1450,6 +1450,12 @@ disallowed-methods = [
   rule ID and section cross-reference resolves, headings and table-of-contents anchors match, and the
   checker has live-needle controls proving it rejects an undefined rule, a dangling section and a
   duplicate ID. The pinned gate version and checker output are recorded with the amendment.
+- **[GOV-07] `[arch-gate][review]` Conformance ledger:** Every rule declares its enforcement owner
+  in its tag list. `xtask conformance` prints a ledger mapping each rule to its owners and
+  reference-evidence status (`demonstrated`, `enforced`, `review-only`), with every
+  `demonstrated` entry naming the file or lane that proves it. `arch-gate` fails on a rule
+  without a recognised owner tag, a duplicate rule ID, or a stale evidence entry. Unknown rules
+  are never silently ignored.
 
 ---
 
@@ -1473,7 +1479,8 @@ Authors cannot approve their own changes. Failed or unverified requirements bloc
 1. **Gate evidence & pinned version (`[CHAR-03]`, `[LINT-04]`, `[BLD-05]`):** did `cargo xtask ci`
    exit `0` offline with zero warnings, zero `#[allow]`/`#[deprecated]` attributes, and pinned
    version? Does the release gate reject incomplete or mismatched evidence per `[GOV-04]`, and do
-   two clean builds produce identical binary digests per `[BLD-05]`?
+   two clean builds produce identical binary digests per `[BLD-05]`, and does the conformance
+   ledger cover every rule per `[GOV-07]`?
 2. **In-code specification & traceability (`[CHAR-07]`, `[DOC-01]`, `[DOC-03]`, `[VER-02]`):** do
    `core/src/lib.rs` (`//! # Glossary`), `//! # Threat Model`, `//! # Resource Budget`,
    `//! # Design Decisions`, `[INV-*]` IDs, and transition matrices pass `cargo doc --no-deps

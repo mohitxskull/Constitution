@@ -1,6 +1,7 @@
 //! Workspace gate runner enforcing `CONSTITUTION.md` v3.0.
 
 mod assurance;
+mod conformance;
 mod error;
 mod gate;
 mod native;
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
     let root = workspace_root();
     let result = match task.as_deref() {
         Some("arch-gate") => gate::run_all(&root, CONSTITUTION_VERSION),
+        Some("conformance") => conformance::run(&root),
         Some("quick") => run_quick(&root),
         Some("verify") => run_verify(&root),
         Some("semantic") => assurance::run(&root),
@@ -43,7 +45,7 @@ fn main() -> ExitCode {
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|nightly|ci>`",
+            "run `cargo xtask <arch-gate|conformance|quick|verify|semantic|proofs|mutants|fuzz|fuzz-long|public-api|coverage|reproducible|nightly|ci>`",
         )),
     };
     match result {

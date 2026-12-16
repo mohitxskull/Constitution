@@ -8,6 +8,7 @@ The demonstration trusts the local composition root to supply the initial lease 
 
 ```bash
 cargo xtask quick    # Fast inner loop: fmt, arch-gate, clippy, unit tests
+cargo xtask conformance # Per-rule owner and reference-evidence ledger (GOV-07)
 cargo xtask verify   # Pre-commit gate: clippy, rustdoc, doctests, nextest, DST, deny, machete
 cargo xtask semantic # Dylint controls and domain lint
 cargo xtask proofs   # Kani proofs of L0 bounds, handles, leases and terminals
