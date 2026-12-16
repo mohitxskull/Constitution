@@ -6,6 +6,7 @@ mod error;
 mod flight;
 mod output;
 mod run;
+mod startup;
 
 use std::process::ExitCode;
 
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
             let kind_label = match err.kind() {
                 error::ErrorKind::InvalidInput => "InvalidInput",
                 error::ErrorKind::Auth => "Auth",
+                error::ErrorKind::Operational => "Operational",
             };
             output::emit_error(
                 requested_output,
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
             match err.kind() {
                 error::ErrorKind::InvalidInput => ExitCode::from(2),
                 error::ErrorKind::Auth => ExitCode::from(3),
+                error::ErrorKind::Operational => ExitCode::from(5),
             }
         }
     }

@@ -26,6 +26,11 @@ pub(super) const ALLOWLIST: &[(&str, &str, &str)] = &[
         "platform",
         "provides target C definitions and build-time configuration",
     ),
+    (
+        "rustix",
+        "platform",
+        "selects the linux_raw or libc filesystem backend at compile time",
+    ),
 ];
 
 fn invalid(detail: impl Into<String>) -> Error {

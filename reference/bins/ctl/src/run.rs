@@ -1,9 +1,10 @@
 //! Composition root for the in-memory and durable local simulators.
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use demo_adapter_memory::{MemoryDriver, SessionClock};
-use demo_adapter_sqlite::{AuditKey, Journal, Recovery, canonical_intent};
+use demo_adapter_sqlite::{AuditKey, FlightLog, Journal, Recovery, canonical_intent};
 use demo_core::{CommandId, Millimeters};
 use demo_engine_control::Engine;
 use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
@@ -13,6 +14,10 @@ use crate::config::RuntimeConfig;
 use crate::error::{Error, ErrorKind};
 use crate::flight::Recorder;
 use crate::output;
+use crate::startup::{self, AuditChain, ClockDomain, ClockEvidence, PostInputs, StorageEvidence};
+
+/// Outbox slots reserved for one engine step; bounded by active engine slots at startup.
+const OUTBOX_CAPACITY: usize = 16;
 
 /// Execute a validated CLI command and map outcomes to the total exit-code contract.
 pub fn execute(command: &ParsedCommand) -> ExitCode {
@@ -69,6 +74,7 @@ pub fn execute(command: &ParsedCommand) -> ExitCode {
         return match err.kind() {
             ErrorKind::Auth => ExitCode::from(3),
             ErrorKind::InvalidInput => ExitCode::from(2),
+            ErrorKind::Operational => ExitCode::from(5),
         };
     }
     let audit_key = match RuntimeConfig::audit_key(command.audit_key_file.as_deref()) {
@@ -154,8 +160,8 @@ impl<'a> Session<'a> {
         audit_key: Option<AuditKey>,
     ) -> Result<Option<Self>, ExitCode> {
         let mut engine = Engine::new(config.engine);
-        let driver = match prepare(config, command, intent) {
-            Ok(Some(driver)) => driver,
+        let prepared = match prepare(config, command, intent) {
+            Ok(Some(prepared)) => prepared,
             Ok(None) => return Ok(None),
             Err(err) => {
                 output::emit_error(
@@ -169,6 +175,13 @@ impl<'a> Session<'a> {
             }
         };
         let clock = SessionClock::start();
+        run_post(
+            config,
+            command,
+            prepared.storage,
+            &clock,
+            audit_key.as_ref(),
+        )?;
         let now = clock.sample();
         if let Err(err) = engine.arm_nominal(now) {
             output::emit_error(
@@ -183,10 +196,10 @@ impl<'a> Session<'a> {
         let recorder = Recorder::open(command, config, now, audit_key)?;
         Ok(Some(Self {
             engine,
-            driver,
+            driver: prepared.backend,
             command,
             clock,
-            outbox: Outbox::with_capacity_exact(16),
+            outbox: Outbox::with_capacity_exact(OUTBOX_CAPACITY),
             recorder,
         }))
     }
@@ -311,17 +324,116 @@ impl Backend {
     }
 }
 
+/// Evidence carried from a successful adapter startup into the POST.
+struct Prepared {
+    backend: Backend,
+    storage: StorageEvidence,
+}
+
+/// Run the external half of the `[AUTH-05]` POST and print its redacted one-line report.
+fn run_post(
+    config: RuntimeConfig,
+    command: &ParsedCommand,
+    storage: StorageEvidence,
+    clock: &SessionClock,
+    audit_key: Option<&AuditKey>,
+) -> Result<(), ExitCode> {
+    let free_bytes = match startup::free_bytes(&journal_directory(command)) {
+        Ok(free) => free,
+        Err(err) => {
+            emit_post_error(command.output, &err);
+            return Err(ExitCode::from(5));
+        }
+    };
+    let clock_start = clock.sample();
+    let clock_end = clock.sample();
+    let inputs = PostInputs {
+        storage,
+        audit: audit_chain(command, audit_key),
+        clock: ClockEvidence {
+            domain: ClockDomain::Monotonic,
+            start: clock_start,
+            end: clock_end,
+        },
+        crypto: startup::crypto_kat(),
+        free_bytes,
+        active_slots_max: config.engine.active_slots_max(),
+        watchdog_lease_ns_max: config.engine.watchdog_lease_ns_max(),
+        outbox_capacity: OUTBOX_CAPACITY,
+        flight_path_requested: command.flight_path.is_some(),
+        audit_key_requested: command.audit_key_file.is_some(),
+    };
+    match startup::check(&inputs) {
+        Ok(report) => {
+            output::write_stderr_line(&report.to_string());
+            Ok(())
+        }
+        Err(err) => {
+            emit_post_error(command.output, &err);
+            Err(ExitCode::from(5))
+        }
+    }
+}
+
+fn emit_post_error(format: OutputFormat, err: &Error) {
+    output::emit_error(
+        format,
+        err.code(),
+        "StartupSelfTest",
+        err.message(),
+        err.remediation(),
+    );
+}
+
+/// Classify audit-chain evidence for the optional flight journal before arming.
+fn audit_chain(command: &ParsedCommand, key: Option<&AuditKey>) -> AuditChain {
+    let Some(path) = command.flight_path.as_deref() else {
+        return AuditChain::Absent;
+    };
+    let Some(key) = key else {
+        return AuditChain::Rejected;
+    };
+    let path = Path::new(path);
+    match path.try_exists() {
+        Ok(false) => return AuditChain::Fresh,
+        Ok(true) => {}
+        Err(_err) => return AuditChain::Rejected,
+    }
+    match FlightLog::open(path, key) {
+        Ok(_session) => AuditChain::Verified,
+        Err(_err) => AuditChain::Rejected,
+    }
+}
+
+/// Directory whose free space bounds journal growth.
+fn journal_directory(command: &ParsedCommand) -> PathBuf {
+    let Some((path, _)) = &command.journal else {
+        return PathBuf::from(".");
+    };
+    match Path::new(path).parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
 fn prepare(
     config: RuntimeConfig,
     command: &ParsedCommand,
     intent: demo_core::Intent,
-) -> Result<Option<Backend>, demo_ports::Error> {
+) -> Result<Option<Prepared>, demo_ports::Error> {
     let Some((path, _)) = &command.journal else {
-        return Ok(Some(Backend::Memory(MemoryDriver::new(config.adapter, 42))));
+        return Ok(Some(Prepared {
+            backend: Backend::Memory(MemoryDriver::new(config.adapter, 42)),
+            storage: StorageEvidence::MemoryEphemeral,
+        }));
     };
-    let journal = Journal::open(std::path::Path::new(path))?;
+    let journal = Journal::open(Path::new(path))?;
+    let storage = StorageEvidence::JournalVerified;
     match journal.recover(intent)? {
         Recovery::Applied => Ok(None),
-        Recovery::Absent | Recovery::Pending => Ok(Some(Backend::Local(journal))),
+        Recovery::Absent | Recovery::Pending => Ok(Some(Prepared {
+            backend: Backend::Local(journal),
+            storage,
+        })),
     }
 }

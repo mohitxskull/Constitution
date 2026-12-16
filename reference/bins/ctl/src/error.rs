@@ -9,6 +9,8 @@ pub enum ErrorKind {
     InvalidInput,
     /// Authentication or confirmation token error (exit code 3).
     Auth,
+    /// Operational startup or interlock failure (exit code 5).
+    Operational,
 }
 
 /// Opaque CLI error carrying rule code, failure message, and actionable remediation.

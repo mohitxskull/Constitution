@@ -21,6 +21,9 @@ repository = "https://github.com/example/critical-systems-rust-reference"
 publish = false
 
 [workspace.dependencies]
+# Why: Query filesystem free space for the [AUTH-05] startup disk-headroom POST without
+# hand-writing `statvfs` FFI.
+rustix = { version = "1.1", features = ["fs"] }
 # Why: Use SQLite transactions and WAL recovery instead of a hand-written journal.
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 # Why: Bind stored records to canonical bytes without a custom hash implementation.

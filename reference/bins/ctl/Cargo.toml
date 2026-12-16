@@ -16,6 +16,12 @@ demo-adapter-sqlite.workspace = true
 demo-core.workspace = true
 demo-engine-control.workspace = true
 demo-ports.workspace = true
+# Why: Compare KAT digests in constant time via `CtOutput` instead of `==` ([SEC-04]).
+hmac.workspace = true
+# Why: Query journal-directory free space for the [AUTH-05] disk-headroom POST.
+rustix.workspace = true
+# Why: Run the SHA-256 known-answer test in the [AUTH-05] startup POST.
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

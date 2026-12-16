@@ -200,6 +200,9 @@ dependencies = [
  "demo-core",
  "demo-engine-control",
  "demo-ports",
+ "hmac",
+ "rustix",
+ "sha2",
  "tempfile",
  "test-support",
 ]
