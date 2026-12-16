@@ -6,6 +6,7 @@ All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 - Added Kani proofs for bounded arithmetic, generational handle reuse, lease-bounded single-use claims and sealed terminal states; wired Miri for `L0`/`L2b` into the reference CI lane and mutation testing into an `xtask mutants` lane. All 60 core mutants are caught.
 - Added a seeded `cargo-fuzz` target for the wire decoder, asserting accepted frames are canonical, with a smoke run in reference CI.
 - Added manifested `cargo-public-api` snapshots for every library crate and an `xtask public-api` drift gate in CI; a live injected-line control confirmed it fails closed.
+- Added `cargo deny check advisories` to the reference gate and an `xtask coverage` floor of 85% lines on production crates (measured 88.36%).
 - Added [STOR-06], an opt-in SQLite simulation journal, canonical SHA-256 intents and four synchronized Unix process-crash tests. Repeated requests with matching IDs and parameters report zero new effects.
 - Bound dispatch to a persisted intent and a single-use lease-backed handoff. Added failure-atomic outbox publication, a Ready lifecycle state and tests for all 20 state/event pairs. The reference event, bus, store and arming APIs changed.
 - Restricted permit creation to the policy module and added compiler controls for sibling minting, construction, cloning, defaulting and reuse.

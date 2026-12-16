@@ -25,12 +25,13 @@ fn main() -> ExitCode {
         Some("mutants") => run_mutants(&root),
         Some("fuzz") => run_fuzz(&root),
         Some("public-api") => run_public_api(&root),
+        Some("coverage") => run_coverage(&root),
         Some("ci") => run_ci(&root),
         _ => Err(Error::new(
             ErrorKind::Usage,
             "DX-01",
             "unknown or missing xtask subcommand",
-            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|public-api|ci>`",
+            "run `cargo xtask <arch-gate|quick|verify|semantic|proofs|mutants|fuzz|public-api|coverage|ci>`",
         )),
     };
     match result {
@@ -127,6 +128,7 @@ fn run_verify(root: &Path) -> Result<(), Error> {
         "cargo",
         &["deny", "--offline", "--exclude-dev", "check", "bans"],
     )?;
+    run_command(root, "cargo", &["deny", "--offline", "check", "advisories"])?;
     run_command(
         root,
         "cargo",
@@ -228,6 +230,31 @@ fn run_public_api(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+fn run_coverage(root: &Path) -> Result<(), Error> {
+    run_command(
+        root,
+        "cargo",
+        &[
+            "llvm-cov",
+            "-p",
+            "demo-core",
+            "-p",
+            "demo-ports",
+            "-p",
+            "demo-engine-control",
+            "-p",
+            "demo-adapter-memory",
+            "-p",
+            "demo-adapter-sqlite",
+            "-p",
+            "test-support",
+            "--fail-under-lines",
+            "85",
+            "--summary-only",
+        ],
+    )
+}
+
 fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
     assurance::run(root)?;
@@ -259,6 +286,7 @@ fn run_ci(root: &Path) -> Result<(), Error> {
         ],
     )?;
     run_public_api(root)?;
+    run_coverage(root)?;
     run_fuzz(root)?;
     run_command(
         root,
