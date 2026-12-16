@@ -1,6 +1,7 @@
 //! Single owner of embedded schema artifacts, versions and verified pragma values.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 use demo_ports::Error;
@@ -223,14 +224,209 @@ fn inventory(connection: &Connection) -> Result<BTreeMap<String, (String, String
     Ok(objects)
 }
 
+/// Adapter database family owned by one migration set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseKind {
+    /// Intent journal (`intent_0001_initial.sql`).
+    Intent,
+    /// Flight journal, including its keyed audit chain (`flight_0001..0002`).
+    Flight,
+}
+
+impl DatabaseKind {
+    fn migrations(self) -> &'static [(i64, &'static str)] {
+        match self {
+            Self::Intent => INTENT_MIGRATIONS,
+            Self::Flight => FLIGHT_MIGRATIONS,
+        }
+    }
+
+    fn application_id(self) -> i64 {
+        match self {
+            Self::Intent => INTENT_APPLICATION_ID,
+            Self::Flight => FLIGHT_APPLICATION_ID,
+        }
+    }
+
+    fn recursive_triggers(self) -> bool {
+        matches!(self, Self::Intent)
+    }
+}
+
+/// Version state of one adapter database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MigrationStatus {
+    current: i64,
+    target: i64,
+}
+
+impl MigrationStatus {
+    /// Version recorded in the database.
+    #[must_use]
+    pub const fn current(self) -> i64 {
+        self.current
+    }
+
+    /// Latest version declared by the adapter migration set.
+    #[must_use]
+    pub const fn target(self) -> i64 {
+        self.target
+    }
+
+    /// Whether forward migrations remain to be applied.
+    #[must_use]
+    pub const fn pending(self) -> bool {
+        self.current < self.target
+    }
+}
+
+/// Offline schema migrator and backup verifier owned by the adapter.
+///
+/// Native SQL, checksums and object inventory stay inside the adapter; `L3`
+/// binaries only select a [`DatabaseKind`] and a path.
+#[derive(Debug, Clone, Copy)]
+pub struct Migrator {
+    kind: DatabaseKind,
+}
+
+impl Migrator {
+    /// Select the adapter database family to operate on.
+    #[must_use]
+    pub const fn new(kind: DatabaseKind) -> Self {
+        Self { kind }
+    }
+
+    /// Inspect the recorded and target versions without writing.
+    ///
+    /// # Errors
+    ///
+    /// Rejects foreign databases or a version newer than this adapter.
+    pub fn inspect(&self, path: &Path) -> Result<MigrationStatus, Error> {
+        let connection = read_only(path)?;
+        status(&connection, self.kind)
+    }
+
+    /// Apply every pending forward migration transactionally, then verify.
+    ///
+    /// # Errors
+    ///
+    /// Rejects foreign, corrupt or future databases and any failed migration.
+    pub fn upgrade(&self, path: &Path) -> Result<MigrationStatus, Error> {
+        let mut connection = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(|err| storage(&err))?;
+        initialize(
+            &mut connection,
+            self.kind.migrations(),
+            self.kind.application_id(),
+            self.kind.recursive_triggers(),
+        )?;
+        status(&connection, self.kind)
+    }
+
+    /// Verify checksums, object inventory and version over a read-only connection.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a database that is not current, intact or owned by this adapter.
+    pub fn verify(&self, path: &Path) -> Result<MigrationStatus, Error> {
+        let connection = read_only(path)?;
+        verify_current(&connection, self.kind)
+    }
+
+    /// Validate `backup` against `live` without modifying either database.
+    ///
+    /// # Errors
+    ///
+    /// Rejects either database if it is not current and intact, or if their
+    /// object inventories differ.
+    pub fn verify_backup(&self, live: &Path, backup: &Path) -> Result<MigrationStatus, Error> {
+        let live = read_only(live)?;
+        let backup = read_only(backup)?;
+        let status = verify_current(&live, self.kind)?;
+        verify_current(&backup, self.kind)?;
+        if inventory(&live)? != inventory(&backup)? {
+            return Err(INVALID);
+        }
+        Ok(status)
+    }
+}
+
+fn read_only(path: &Path) -> Result<Connection, Error> {
+    Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .map_err(|err| storage(&err))
+}
+
+fn status(connection: &Connection, kind: DatabaseKind) -> Result<MigrationStatus, Error> {
+    let target = latest(kind.migrations());
+    let (application_id, current) = identity(connection)?;
+    if application_id == 0 {
+        let objects: i64 = connection
+            .query_row(SCHEMA_OBJECT_COUNT, [], |row| row.get(0))
+            .map_err(|err| storage(&err))?;
+        if objects != 0 {
+            return Err(INVALID);
+        }
+    } else if application_id != kind.application_id() {
+        return Err(INVALID);
+    }
+    if current > target {
+        return Err(INVALID);
+    }
+    Ok(MigrationStatus { current, target })
+}
+
+fn verify_current(connection: &Connection, kind: DatabaseKind) -> Result<MigrationStatus, Error> {
+    let status = status(connection, kind)?;
+    if status.current() != status.target() {
+        return Err(INVALID);
+    }
+    verify_ledger(connection, kind.migrations(), kind.application_id())?;
+    verify(connection, kind.migrations())?;
+    Ok(status)
+}
+
+fn verify_ledger(
+    connection: &Connection,
+    migrations: &[(i64, &str)],
+    application_id: i64,
+) -> Result<(), Error> {
+    let expected = latest(migrations);
+    if identity(connection)? != (application_id, expected) {
+        return Err(INVALID);
+    }
+    for &(version, migration) in migrations {
+        let checksum = Sha256::digest(migration.as_bytes()).to_vec();
+        let stored: Option<Vec<u8>> = connection
+            .query_row(MIGRATION_CHECKSUM, [version], |row| row.get(0))
+            .optional()
+            .map_err(|err| storage(&err))?;
+        if stored != Some(checksum) {
+            return Err(INVALID);
+        }
+    }
+    let applied: i64 = connection
+        .query_row(MIGRATION_LATEST, [], |row| row.get(0))
+        .map_err(|err| storage(&err))?;
+    if applied != expected {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use demo_core::SINGLE_STEP_MM_MAX;
     use rusqlite::Connection;
 
     use super::{
-        FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, INTENT_APPLICATION_ID, INTENT_MIGRATIONS,
-        MIGRATION_LEDGER, initialize, latest, verify,
+        DatabaseKind, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, INTENT_APPLICATION_ID,
+        INTENT_MIGRATIONS, MIGRATION_LEDGER, Migrator, initialize, latest, verify,
     };
 
     fn migrated(migrations: &[(i64, &str)]) -> Connection {
@@ -303,6 +499,41 @@ mod tests {
         let mut db = Connection::open(&intent).expect("db");
         initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true)
             .expect("intent still reopens at v1");
+    }
+
+    #[test]
+    fn migrator_upgrades_verifies_and_compares_backups() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("flight.db");
+        let mut db = Connection::open(&path).expect("db");
+        initialize(&mut db, FLIGHT_MIGRATIONS, FLIGHT_APPLICATION_ID, false).expect("create");
+        drop(db);
+        let migrator = Migrator::new(DatabaseKind::Flight);
+        let status = migrator.inspect(&path).expect("inspect");
+        assert_eq!((status.current(), status.target()), (2, 2));
+        assert!(!status.pending());
+        migrator.upgrade(&path).expect("idempotent upgrade");
+        migrator.verify(&path).expect("verify");
+        let backup = dir.path().join("backup.db");
+        std::fs::copy(&path, &backup).expect("copy");
+        migrator
+            .verify_backup(&path, &backup)
+            .expect("matching backup");
+        Connection::open(&backup)
+            .expect("db")
+            .execute_batch("DROP TRIGGER retain_action;")
+            .expect("tamper");
+        assert!(migrator.verify_backup(&path, &backup).is_err());
+        let intent = dir.path().join("intent.db");
+        let mut db = Connection::open(&intent).expect("db");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).expect("intent");
+        assert_eq!(
+            Migrator::new(DatabaseKind::Intent)
+                .verify(&intent)
+                .expect("intent verify")
+                .current(),
+            1
+        );
     }
 
     #[test]

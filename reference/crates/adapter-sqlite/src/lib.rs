@@ -36,3 +36,5 @@ pub use driver::Journal;
 pub use flight::{
     AuditKey, AuditWitness, FlightAction, FlightConfig, FlightLog, FlightSession, WitnessRecord,
 };
+#[doc(inline)]
+pub use schema::{DatabaseKind, MigrationStatus, Migrator};

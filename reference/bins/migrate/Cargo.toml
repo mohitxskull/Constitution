@@ -1,0 +1,22 @@
+[package]
+name = "demo-migrate"
+description = "Offline schema migration and backup verification for local journals (L3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = false
+
+[dependencies]
+clap.workspace = true
+demo-adapter-sqlite.workspace = true
+demo-ports.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
