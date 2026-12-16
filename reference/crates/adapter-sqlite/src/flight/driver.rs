@@ -11,6 +11,19 @@ use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, SCHEMA_VERSI
 
 use super::codec::{FlightAction, decode_action, encode_action};
 
+/// Record the fixed bounds of a new flight session.
+const SESSION_INSERT: &str = include_str!("../../sql/flight_session_insert.sql");
+/// Append one encoded flight action.
+const ACTION_INSERT: &str = include_str!("../../sql/flight_action_insert.sql");
+/// Seal a session with its canonical final state.
+const SEAL_INSERT: &str = include_str!("../../sql/flight_seal_insert.sql");
+/// Read the sealed canonical state.
+const SEAL_SELECT: &str = include_str!("../../sql/flight_seal_select.sql");
+/// Read the fixed session bounds.
+const SESSION_SELECT: &str = include_str!("../../sql/flight_session_select.sql");
+/// Read actions in durable sequence order.
+const ACTION_SELECT: &str = include_str!("../../sql/flight_action_select.sql");
+
 /// Fixed bounds and boot time of one recorded engine session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlightConfig {
@@ -116,7 +129,7 @@ impl FlightLog {
         )?;
         connection
             .execute(
-                "INSERT INTO session(singleton,active_slots,lease_ns,armed_at) VALUES(1,?1,?2,?3)",
+                SESSION_INSERT,
                 params![
                     wide(u64::from(config.active_slots_max)),
                     wide(config.watchdog_lease_ns_max),
@@ -134,10 +147,7 @@ impl FlightLog {
     /// Returns a classified [`Error`] if the journal is sealed or storage fails.
     pub fn append(&mut self, action: FlightAction) -> Result<(), Error> {
         self.0
-            .execute(
-                "INSERT INTO actions(payload) VALUES(?1)",
-                [encode_action(action)],
-            )
+            .execute(ACTION_INSERT, [encode_action(action)])
             .map_err(|err| storage(&err))?;
         Ok(())
     }
@@ -152,15 +162,13 @@ impl FlightLog {
         if !(15..=i64::from(u32::MAX)).contains(&length) {
             return Err(INVALID);
         }
-        self.0
-            .execute("INSERT INTO seal(singleton,state) VALUES(1,?1)", [state])
-            .map_err(|err| {
-                if err.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
-                    ALREADY_SEALED
-                } else {
-                    storage(&err)
-                }
-            })?;
+        self.0.execute(SEAL_INSERT, [state]).map_err(|err| {
+            if err.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
+                ALREADY_SEALED
+            } else {
+                storage(&err)
+            }
+        })?;
         Ok(())
     }
 
@@ -185,9 +193,7 @@ impl FlightLog {
         let config = read_config(&connection)?;
         let actions = read_actions(&connection)?;
         let sealed_state: Option<Vec<u8>> = connection
-            .query_row("SELECT state FROM seal WHERE singleton=1", [], |row| {
-                row.get(0)
-            })
+            .query_row(SEAL_SELECT, [], |row| row.get(0))
             .optional()
             .map_err(|err| storage(&err))?;
         Ok(FlightSession {
@@ -209,11 +215,9 @@ fn narrow(bytes: &[u8]) -> Result<u64, Error> {
 
 fn read_config(connection: &Connection) -> Result<FlightConfig, Error> {
     let (slots, lease, armed): (Vec<u8>, Vec<u8>, Vec<u8>) = connection
-        .query_row(
-            "SELECT active_slots,lease_ns,armed_at FROM session WHERE singleton=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
+        .query_row(SESSION_SELECT, [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .optional()
         .map_err(|err| storage(&err))?
         .ok_or(INVALID)?;
@@ -223,7 +227,7 @@ fn read_config(connection: &Connection) -> Result<FlightConfig, Error> {
 
 fn read_actions(connection: &Connection) -> Result<Vec<FlightAction>, Error> {
     let mut statement = connection
-        .prepare("SELECT sequence,payload FROM actions ORDER BY sequence")
+        .prepare(ACTION_SELECT)
         .map_err(|err| storage(&err))?;
     let rows = statement
         .query_map([], |row| {

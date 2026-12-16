@@ -1,6 +1,7 @@
 //! Pre-allocated contiguous generational slot arena eliminating pointer chasing and ABA bugs.
 
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use crate::error::{Error, ErrorKind};
 
@@ -8,20 +9,24 @@ use crate::error::{Error, ErrorKind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotId {
     index: u32,
-    generation: u32,
+    generation: NonZeroU32,
 }
 
 #[derive(Debug)]
 struct Slot<T> {
-    generation: u32,
+    generation: NonZeroU32,
     value: Option<T>,
 }
 
 /// Pre-allocated fixed-capacity generational arena with O(1) lookup and zero hot-path allocs.
+///
+/// Generations never wrap: an exhausted slot is permanently retired instead of being
+/// reused with an aliased handle (`[MEM-02]`).
 #[derive(Debug)]
 pub struct FixedArena<T> {
     slots: Vec<Slot<T>>,
     free_indices: Vec<u32>,
+    retired_count: u32,
 }
 
 impl<T> FixedArena<T> {
@@ -33,7 +38,7 @@ impl<T> FixedArena<T> {
         let mut free_indices = Vec::with_capacity(cap);
         for index in (0..capacity).rev() {
             slots.push(Slot {
-                generation: 1,
+                generation: NonZeroU32::MIN,
                 value: None,
             });
             free_indices.push(index);
@@ -41,7 +46,14 @@ impl<T> FixedArena<T> {
         Self {
             slots,
             free_indices,
+            retired_count: 0,
         }
+    }
+
+    /// Number of slots permanently retired after exhausting their generation space.
+    #[must_use]
+    pub const fn retired_count(&self) -> u32 {
+        self.retired_count
     }
 
     /// Insert a value into a pre-allocated slot without heap allocation.
@@ -79,16 +91,20 @@ impl<T> FixedArena<T> {
     /// Returns [`ErrorKind::StaleHandle`] if the slot was released or out of range.
     pub fn get(&self, id: SlotId) -> Result<&T, Error> {
         let slot_idx = usize::try_from(id.index).unwrap_or(usize::MAX);
-        let slot = self
-            .slots
-            .get(slot_idx)
-            .ok_or(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)))?;
+        let slot = self.slots.get(slot_idx).ok_or(Error::new(
+            ErrorKind::StaleHandle,
+            u64::from(id.generation.get()),
+        ))?;
         if slot.generation != id.generation {
-            return Err(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)));
+            return Err(Error::new(
+                ErrorKind::StaleHandle,
+                u64::from(id.generation.get()),
+            ));
         }
-        slot.value
-            .as_ref()
-            .ok_or(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)))
+        slot.value.as_ref().ok_or(Error::new(
+            ErrorKind::StaleHandle,
+            u64::from(id.generation.get()),
+        ))
     }
 
     /// Borrow an occupied slot exclusively without recycling its generation.
@@ -97,7 +113,7 @@ impl<T> FixedArena<T> {
     ///
     /// Returns [`ErrorKind::StaleHandle`] for absent or stale slots.
     pub fn get_mut(&mut self, id: SlotId) -> Result<&mut T, Error> {
-        let stale = || Error::new(ErrorKind::StaleHandle, u64::from(id.generation));
+        let stale = || Error::new(ErrorKind::StaleHandle, u64::from(id.generation.get()));
         let index = usize::try_from(id.index).map_err(|_| stale())?;
         self.slots
             .get_mut(index)
@@ -113,18 +129,25 @@ impl<T> FixedArena<T> {
     /// Returns [`ErrorKind::StaleHandle`] if `id` does not match an occupied slot.
     pub fn remove(&mut self, id: SlotId) -> Result<T, Error> {
         let slot_idx = usize::try_from(id.index).unwrap_or(usize::MAX);
-        let slot = self
-            .slots
-            .get_mut(slot_idx)
-            .ok_or(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)))?;
+        let slot = self.slots.get_mut(slot_idx).ok_or(Error::new(
+            ErrorKind::StaleHandle,
+            u64::from(id.generation.get()),
+        ))?;
         if slot.generation != id.generation {
-            return Err(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)));
+            return Err(Error::new(
+                ErrorKind::StaleHandle,
+                u64::from(id.generation.get()),
+            ));
         }
-        let value = slot
-            .value
-            .take()
-            .ok_or(Error::new(ErrorKind::StaleHandle, u64::from(id.generation)))?;
-        slot.generation = slot.generation.wrapping_add(1).max(1);
+        let value = slot.value.take().ok_or(Error::new(
+            ErrorKind::StaleHandle,
+            u64::from(id.generation.get()),
+        ))?;
+        let Some(next) = slot.generation.checked_add(1) else {
+            self.retired_count = self.retired_count.saturating_add(1);
+            return Ok(value);
+        };
+        slot.generation = next;
         self.free_indices.push(id.index);
         Ok(value)
     }
@@ -151,5 +174,23 @@ mod tests {
             Ok(20)
         );
         assert_eq!(arena.remove(reused), Ok(20));
+    }
+
+    #[test]
+    fn exhausted_generation_retires_slot_without_reuse() {
+        let mut arena = FixedArena::with_capacity_exact(1);
+        let live = arena.insert(7_u8).expect("capacity");
+        let index = usize::try_from(live.index).expect("index fits");
+        arena.slots.get_mut(index).expect("slot exists").generation = NonZeroU32::MAX;
+        let last = SlotId {
+            index: live.index,
+            generation: NonZeroU32::MAX,
+        };
+        assert_eq!(arena.remove(last), Ok(7));
+        assert_eq!(arena.retired_count(), 1);
+        assert_eq!(
+            arena.insert(8_u8).map_err(|err| err.kind()),
+            Err(ErrorKind::CapacityExceeded)
+        );
     }
 }

@@ -2,18 +2,22 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+use syn::visit::{self, Visit};
+use syn::{Expr, Lit, Macro};
 
 use crate::error::Error;
 
-/// Extensions recognised as foreign-language program text.
-const NATIVE_EXTENSIONS: &[&str] = &["sql", "json", "yaml", "yml", "toml", "html", "sh"];
+/// Extensions recognised as foreign-language program text. Shell scripts are excluded:
+/// process invocation is governed by `[SEC-04]`.
+const NATIVE_EXTENSIONS: &[&str] = &["sql", "json", "toml"];
 
 fn violation(path: &Path, detail: &str) -> Error {
     Error::gate(
         "MOD-08",
         format!("{}: {detail}", path.display()),
-        "place native artifacts in the owning crate's migrations/ and load them with include_str!/include_bytes!",
+        "place native artifacts in the owning crate's migrations/, sql/ or resources/ and load them with include_str!/include_bytes!",
     )
 }
 
@@ -25,7 +29,7 @@ fn failure(path: &Path, err: &std::io::Error) -> Error {
     )
 }
 
-/// Every native artifact lives in a crate `migrations/` directory and is loaded by source.
+/// Every native artifact lives in a declared crate directory and is loaded by source.
 pub fn check_native_artifacts(root: &Path) -> Result<(), Error> {
     let library_root = root.join("crates");
     if !library_root.exists() {
@@ -40,15 +44,19 @@ pub fn check_native_artifacts(root: &Path) -> Result<(), Error> {
         walk(&crate_dir, &crate_dir, &mut found)?;
         let mut loaded = BTreeSet::new();
         collect_loaded(&crate_dir.join("src"), &mut loaded)?;
-        for path in found {
-            let name = path
-                .file_name()
-                .and_then(|item| item.to_str())
-                .unwrap_or("");
-            if !loaded.contains(name) {
+        for path in &found {
+            if !loaded.contains(path) {
                 return Err(violation(
-                    &path,
+                    path,
                     "artifact is not loaded by include_str!/include_bytes! in src/",
+                ));
+            }
+        }
+        for path in &loaded {
+            if native(path) && !found.contains(path) {
+                return Err(violation(
+                    path,
+                    "include_str!/include_bytes! loads a native artifact outside a declared crate directory",
                 ));
             }
         }
@@ -68,7 +76,7 @@ fn walk(dir: &Path, crate_dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), Er
                     "native artifact outside a declared migrations/, sql/ or resources/ directory",
                 ));
             }
-            found.push(path);
+            found.push(normalize(&path));
         }
     }
     Ok(())
@@ -82,7 +90,7 @@ fn declared(path: &Path, crate_dir: &Path) -> bool {
         .unwrap_or("");
     let mapped = match parent.and_then(|item| item.to_str()) {
         Some("migrations" | "sql") => extension == "sql",
-        Some("resources") => matches!(extension, "json" | "toml" | "yaml" | "yml" | "html"),
+        Some("resources") => matches!(extension, "json" | "toml"),
         _ => false,
     };
     mapped && path.parent().and_then(Path::parent) == Some(crate_dir)
@@ -101,7 +109,7 @@ fn native(path: &Path) -> bool {
         .is_some_and(|ext| NATIVE_EXTENSIONS.contains(&ext))
 }
 
-fn collect_loaded(dir: &Path, loaded: &mut BTreeSet<String>) -> Result<(), Error> {
+fn collect_loaded(dir: &Path, loaded: &mut BTreeSet<PathBuf>) -> Result<(), Error> {
     if !dir.exists() {
         return Ok(());
     }
@@ -115,19 +123,49 @@ fn collect_loaded(dir: &Path, loaded: &mut BTreeSet<String>) -> Result<(), Error
             continue;
         }
         let source = fs::read_to_string(&path).map_err(|err| failure(&path, &err))?;
-        for marker in ["include_str!(\"", "include_bytes!(\""] {
-            let mut rest = source.as_str();
-            while let Some(start) = rest.find(marker) {
-                rest = &rest[start.saturating_add(marker.len())..];
-                let Some(end) = rest.find('"') else {
-                    break;
-                };
-                if let Some(name) = rest.get(..end).and_then(|path| path.rsplit('/').next()) {
-                    loaded.insert(name.to_owned());
-                }
-                rest = &rest[end..];
-            }
-        }
+        let file = syn::parse_file(&source).map_err(|err| {
+            Error::gate(
+                "LINT-03",
+                format!("{}:{} {err}", path.display(), err.span().start().line),
+                "fix Rust syntax before the artifact inventory can resolve includes",
+            )
+        })?;
+        let file_dir = path.parent().unwrap_or(Path::new("."));
+        let mut visitor = IncludeVisitor { file_dir, loaded };
+        visitor.visit_file(&file);
     }
     Ok(())
+}
+
+struct IncludeVisitor<'a> {
+    file_dir: &'a Path,
+    loaded: &'a mut BTreeSet<PathBuf>,
+}
+
+impl Visit<'_> for IncludeVisitor<'_> {
+    fn visit_macro(&mut self, node: &Macro) {
+        if (node.path.is_ident("include_str") || node.path.is_ident("include_bytes"))
+            && let Ok(Expr::Lit(literal)) = node.parse_body::<Expr>()
+            && let Lit::Str(text) = literal.lit
+        {
+            self.loaded
+                .insert(normalize(&self.file_dir.join(text.value())));
+        }
+        visit::visit_macro(self, node);
+    }
+}
+
+/// Resolve `.` and `..` lexically so include paths compare with walked artifact paths.
+fn normalize(path: &Path) -> PathBuf {
+    let mut resolved = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::CurDir => {}
+            other => resolved.push(other),
+        }
+    }
+    resolved
 }

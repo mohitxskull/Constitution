@@ -1,17 +1,26 @@
-//! Workspace gate runner enforcing `CONSTITUTION.md` v2.1.
+//! Workspace gate runner enforcing `CONSTITUTION.md` v3.0.
 
 mod assurance;
 mod error;
 mod gate;
+mod native;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, ErrorKind};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "2.1";
+pub const CONSTITUTION_VERSION: &str = "3.0";
+
+/// Diagnostics dropped because the terminal sink was already closed (passive telemetry).
+static DROPPED_DIAGNOSTICS: AtomicU64 = AtomicU64::new(0);
+
+fn record_closed_sink() {
+    DROPPED_DIAGNOSTICS.fetch_add(1, Ordering::SeqCst);
+}
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
@@ -47,7 +56,7 @@ fn main() -> ExitCode {
             )
             .is_err()
             {
-                // Stderr closed.
+                record_closed_sink();
             }
             ExitCode::FAILURE
         }
@@ -89,6 +98,7 @@ fn run_quick(root: &Path) -> Result<(), Error> {
 fn run_verify(root: &Path) -> Result<(), Error> {
     run_command(root, "cargo", &["fmt", "--all", "--", "--check"])?;
     gate::run_all(root, CONSTITUTION_VERSION)?;
+    native::run(root)?;
     run_command(
         root,
         "cargo",

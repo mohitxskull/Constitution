@@ -6,16 +6,22 @@ too-many-lines-threshold = 80
 too-many-arguments-threshold = 5
 
 disallowed-types = [
-    { path = "std::collections::HashMap", reason = "Use FixedArena or BTreeMap for deterministic iteration ([SAFE-04])" },
+    { path = "std::collections::HashMap", reason = "Use FixedArena or BTreeMap for deterministic iteration ([SAFE-04]); keyed SipHash in L2a requires a reasoned #[expect]" },
     { path = "std::collections::HashSet", reason = "Use FixedArena or BTreeSet for deterministic iteration ([SAFE-04])" },
+    { path = "hashbrown::HashMap", reason = "Bypassing the std HashMap ban is forbidden ([SAFE-04])" },
+    { path = "hashbrown::HashSet", reason = "Bypassing the std HashSet ban is forbidden ([SAFE-04])" },
 ]
 
 disallowed-methods = [
     { path = "core::result::Result::ok", reason = "[ERR-03] Handle the error or propagate it with ?" },
+    { path = "core::result::Result::err", reason = "[ERR-03] Handle the error or propagate it with ?" },
     { path = "core::result::Result::unwrap_or_default", reason = "[ERR-03] Match the error explicitly" },
     { path = "std::time::SystemTime::now", reason = "Inject wall clock from one L2a adapter ([NUM-05])" },
     { path = "std::time::Instant::now", reason = "Pass MonotonicNanos by value into L0/L2b ([NUM-05])" },
     { path = "std::thread::sleep", reason = "Sleeping tests and unbounded blocking sleeps are forbidden ([VER-02])" },
     { path = "std::process::exit", reason = "Return ExitCode from main so Drop and flush run ([CLI-05])" },
     { path = "std::env::var", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::var_os", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::vars", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+    { path = "std::env::vars_os", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
 ]

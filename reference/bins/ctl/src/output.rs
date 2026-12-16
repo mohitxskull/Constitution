@@ -1,6 +1,14 @@
 //! Pure `stdout` data contract and `stderr` diagnostics writer with strict JSON string escaping.
 
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Diagnostics dropped because the terminal sink was already closed (passive telemetry).
+static DROPPED_DIAGNOSTICS: AtomicU64 = AtomicU64::new(0);
+
+fn record_closed_sink() {
+    DROPPED_DIAGNOSTICS.fetch_add(1, Ordering::SeqCst);
+}
 
 use crate::cli::OutputFormat;
 
@@ -8,7 +16,7 @@ use crate::cli::OutputFormat;
 pub fn emit_success(format: OutputFormat, step_mm: u32, dry_run: bool, transmitted_count: usize) {
     let line = match format {
         OutputFormat::Json => format!(
-            "{{\"schema_version\":1,\"ok\":true,\"data\":{{\"step_mm\":{step_mm},\"dry_run\":{dry_run},\"transmitted_count\":{transmitted_count}}}}}"
+            "{{\"schema_version\":1,\"ok\":true,\"result\":{{\"step_mm\":{step_mm},\"dry_run\":{dry_run},\"transmitted_count\":{transmitted_count}}}}}"
         ),
         OutputFormat::Text => format!(
             "STEP_MM  DRY_RUN  TRANSMITTED\n{step_mm:<7}  {dry_run:<7}  {transmitted_count}"
@@ -57,8 +65,11 @@ pub fn escape_json_str(raw: &str) -> String {
 /// Write one line to `stdout` while explicitly handling I/O failure.
 pub fn write_stdout_line(line: &str) {
     let mut handle = io::stdout().lock();
-    if writeln!(handle, "{line}").is_err() && io::stderr().flush().is_err() {
-        // Both standard output streams are closed; nothing further can be emitted.
+    if writeln!(handle, "{line}").is_err() {
+        record_closed_sink();
+        if io::stderr().flush().is_err() {
+            record_closed_sink();
+        }
     }
 }
 
@@ -66,7 +77,7 @@ pub fn write_stdout_line(line: &str) {
 pub fn write_stderr_line(line: &str) {
     let mut handle = io::stderr().lock();
     if writeln!(handle, "{line}").is_err() {
-        // Terminal stderr sink closed; no further output channel exists.
+        record_closed_sink();
     }
 }
 

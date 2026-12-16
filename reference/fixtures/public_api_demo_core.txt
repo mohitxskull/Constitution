@@ -193,6 +193,7 @@ pub fn demo_core::FixedArena<T>::get(&self, demo_core::SlotId) -> core::result::
 pub fn demo_core::FixedArena<T>::get_mut(&mut self, demo_core::SlotId) -> core::result::Result<&mut T, demo_core::Error>
 pub fn demo_core::FixedArena<T>::insert(&mut self, T) -> core::result::Result<demo_core::SlotId, demo_core::Error>
 pub fn demo_core::FixedArena<T>::remove(&mut self, demo_core::SlotId) -> core::result::Result<T, demo_core::Error>
+pub const fn demo_core::FixedArena<T>::retired_count(&self) -> u32
 pub fn demo_core::FixedArena<T>::with_capacity_exact(u32) -> Self
 impl<T: core::fmt::Debug> core::fmt::Debug for demo_core::FixedArena<T>
 pub fn demo_core::FixedArena<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

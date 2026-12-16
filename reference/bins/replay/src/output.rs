@@ -1,6 +1,14 @@
 //! Result envelope on `stdout` and text diagnostics on `stderr`.
 
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Diagnostics dropped because the terminal sink was already closed (passive telemetry).
+static DROPPED_DIAGNOSTICS: AtomicU64 = AtomicU64::new(0);
+
+fn record_closed_sink() {
+    DROPPED_DIAGNOSTICS.fetch_add(1, Ordering::SeqCst);
+}
 
 use crate::cli::OutputFormat;
 
@@ -8,7 +16,7 @@ use crate::cli::OutputFormat;
 pub fn emit_match(format: OutputFormat, actions: usize) {
     let line = match format {
         OutputFormat::Json => format!(
-            "{{\"schema_version\":1,\"ok\":true,\"data\":{{\"actions_replayed\":{actions},\"state_match\":true}}}}"
+            "{{\"schema_version\":1,\"ok\":true,\"result\":{{\"actions_replayed\":{actions},\"state_match\":true}}}}"
         ),
         OutputFormat::Text => format!("flight replay verified: {actions} actions, state match"),
     };
@@ -56,8 +64,11 @@ fn escape(raw: &str) -> String {
 /// Write one line to `stdout`, explicitly handling a closed stream.
 pub fn write_stdout_line(line: &str) {
     let mut handle = io::stdout().lock();
-    if writeln!(handle, "{line}").is_err() && io::stderr().flush().is_err() {
-        // Both standard output streams are closed; nothing further can be emitted.
+    if writeln!(handle, "{line}").is_err() {
+        record_closed_sink();
+        if io::stderr().flush().is_err() {
+            record_closed_sink();
+        }
     }
 }
 
@@ -65,6 +76,6 @@ pub fn write_stdout_line(line: &str) {
 pub fn write_stderr_line(line: &str) {
     let mut handle = io::stderr().lock();
     if writeln!(handle, "{line}").is_err() {
-        // Terminal stderr sink closed; no further output channel exists.
+        record_closed_sink();
     }
 }

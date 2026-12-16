@@ -88,9 +88,9 @@ impl Engine {
         }
         let count = u32::try_from(self.state.by_id.len()).unwrap_or(u32::MAX);
         out.extend_from_slice(&count.to_be_bytes());
-        for (&id, &slot) in &self.state.by_id {
+        for (id, slot) in self.state.by_id.iter() {
             out.extend_from_slice(&id.as_u64().to_be_bytes());
-            match self.state.arena.get(slot) {
+            match self.state.arena.get(*slot) {
                 Ok(record) => {
                     out.extend_from_slice(&record.intent.step_mm.as_u32().to_be_bytes());
                     out.extend_from_slice(record.intent.command_hash.as_bytes());
@@ -219,15 +219,15 @@ impl Engine {
     fn record(state: &mut EngineState, id: CommandId) -> Result<&mut TrackedCommand, Error> {
         let slot = state
             .by_id
-            .get(&id)
+            .get(id)
             .ok_or_else(|| Error::new(ErrorKind::UnknownCommand, id.as_u64()))?;
-        Ok(state.arena.get_mut(*slot)?)
+        Ok(state.arena.get_mut(slot)?)
     }
 
     fn submit(&mut self, intent: Intent, outbox: &mut Outbox) -> Result<(), Error> {
         let id = intent.command_id;
         self.require_authority(id)?;
-        if let Some(&slot) = self.state.by_id.get(&id) {
+        if let Some(slot) = self.state.by_id.get(id) {
             return if self.state.arena.get(slot)?.intent == intent {
                 Ok(())
             } else {

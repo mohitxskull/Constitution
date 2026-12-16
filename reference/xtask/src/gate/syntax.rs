@@ -290,6 +290,21 @@ impl<'ast> Visit<'ast> for Rules<'_> {
         visit::visit_local(self, node);
     }
 
+    fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
+        if let Expr::MethodCall(call) = node.cond.as_ref()
+            && call.method == "is_err"
+            && node.then_branch.stmts.is_empty()
+        {
+            self.reject(
+                call.method.span(),
+                "ERR-03",
+                "silent is_err discard",
+                "handle the error or propagate it with ?",
+            );
+        }
+        visit::visit_expr_if(self, node);
+    }
+
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
         if node.method == "arg"
             && node.args.first().is_some_and(|arg| literal(arg, "-c"))

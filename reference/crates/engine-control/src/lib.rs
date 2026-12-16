@@ -14,11 +14,12 @@
 //! # Threat Model
 //!
 //! Duplicate commands, out-of-order bus ACKs, and stale ticks are handled deterministically using
-//! bounded ordered structures (`BTreeMap` + [`demo_core::FixedArena`]).
+//! a fixed-capacity ordered index plus [`demo_core::FixedArena`].
 //!
 //! # Resource Budget
 //!
-//! The arena is bounded. The ordered index may allocate on insertion.
+//! Both the arena and the ordered index reserve `active_slots_max` entries at startup; hot-path
+//! insertion performs zero heap allocations and generations never wrap.
 //!
 //! # Design Decisions
 //!

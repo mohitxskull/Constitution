@@ -33,6 +33,16 @@ pub(super) const SYNCHRONOUS_FULL: i64 = 2;
 pub(super) const FOREIGN_KEYS_ON: i64 = 1;
 /// `PRAGMA recursive_triggers=ON` numeric value.
 pub(super) const RECURSIVE_TRIGGERS_ON: i64 = 1;
+/// Count of objects in `sqlite_schema`, used to reject foreign databases.
+const SCHEMA_OBJECT_COUNT: &str = include_str!("../sql/schema_object_count.sql");
+/// Stored checksum for one applied migration.
+const MIGRATION_CHECKSUM: &str = include_str!("../sql/schema_migration_checksum.sql");
+/// Record one applied migration checksum.
+const MIGRATION_RECORD: &str = include_str!("../sql/schema_migration_record.sql");
+/// Highest applied migration version.
+const MIGRATION_LATEST: &str = include_str!("../sql/schema_migration_latest.sql");
+/// Normalized object inventory of the live schema.
+const SCHEMA_OBJECT_INVENTORY: &str = include_str!("../sql/schema_object_inventory.sql");
 
 /// Read the `(application_id, user_version)` pair identifying a database.
 pub(super) fn identity(connection: &Connection) -> Result<(i64, i64), Error> {
@@ -60,7 +70,7 @@ pub(super) fn initialize(
     let initial = identity(connection)?;
     if initial == (0, 0) {
         let objects: i64 = connection
-            .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
+            .query_row(SCHEMA_OBJECT_COUNT, [], |row| row.get(0))
             .map_err(|err| storage(&err))?;
         if objects != 0 {
             return Err(INVALID);
@@ -78,11 +88,7 @@ pub(super) fn initialize(
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| storage(&err))?;
         let stored: Option<Vec<u8>> = tx
-            .query_row(
-                "SELECT checksum FROM schema_migrations WHERE version=?1",
-                [version],
-                |row| row.get(0),
-            )
+            .query_row(MIGRATION_CHECKSUM, [version], |row| row.get(0))
             .optional()
             .map_err(|err| storage(&err))?;
         match stored {
@@ -90,21 +96,14 @@ pub(super) fn initialize(
             Some(_) => return Err(INVALID),
             None => {
                 tx.execute_batch(migration).map_err(|err| storage(&err))?;
-                tx.execute(
-                    "INSERT INTO schema_migrations(version,checksum) VALUES(?1,?2)",
-                    params![version, checksum],
-                )
-                .map_err(|err| storage(&err))?;
+                tx.execute(MIGRATION_RECORD, params![version, checksum])
+                    .map_err(|err| storage(&err))?;
             }
         }
         tx.commit().map_err(|err| storage(&err))?;
     }
     let latest: i64 = connection
-        .query_row(
-            "SELECT coalesce(max(version),0) FROM schema_migrations",
-            [],
-            |row| row.get(0),
-        )
+        .query_row(MIGRATION_LATEST, [], |row| row.get(0))
         .map_err(|err| storage(&err))?;
     let known = migrations
         .iter()
@@ -132,8 +131,11 @@ fn configure(connection: &Connection, recursive_triggers: bool) -> Result<(), Er
     connection
         .busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
         .map_err(|err| storage(&err))?;
+    connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .map_err(|err| storage(&err))?;
     let mode: String = connection
-        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+        .pragma_query_one(None, "journal_mode")
         .map_err(|err| storage(&err))?;
     connection
         .pragma_update(None, "synchronous", SYNCHRONOUS_FULL)
@@ -191,10 +193,7 @@ pub(super) fn verify(connection: &Connection, migrations: &[(i64, &str)]) -> Res
 
 fn inventory(connection: &Connection) -> Result<BTreeMap<String, (String, String, String)>, Error> {
     let mut statement = connection
-        .prepare(
-            "SELECT type,name,tbl_name,sql FROM sqlite_schema
-             WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
-        )
+        .prepare(SCHEMA_OBJECT_INVENTORY)
         .map_err(|err| storage(&err))?;
     let rows = statement
         .query_map([], |row| {

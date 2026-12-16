@@ -88,7 +88,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for demo_engine_control::EngineConf
 impl core::panic::unwind_safe::UnwindSafe for demo_engine_control::EngineConfig
 pub struct demo_engine_control::EngineState
 pub demo_engine_control::EngineState::arena: demo_core::arena::FixedArena<demo_engine_control::TrackedCommand>
-pub demo_engine_control::EngineState::by_id: alloc::collections::btree::map::BTreeMap<demo_core::id::CommandId, demo_core::arena::SlotId>
+pub demo_engine_control::EngineState::by_id: demo_engine_control::state::CommandIndex
 impl demo_engine_control::EngineState
 pub fn demo_engine_control::EngineState::with_capacity(u32) -> Self
 impl core::fmt::Debug for demo_engine_control::EngineState

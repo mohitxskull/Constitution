@@ -9,6 +9,13 @@ use crate::codec::{Recovery, lookup};
 use crate::config::configure;
 use crate::error::{CONFLICT, DENIED, storage};
 
+/// Existence check for the single pending intent slot.
+const PENDING_EXISTS: &str = include_str!("../sql/intent_pending_exists.sql");
+/// Insert one intent record.
+const INTENT_INSERT: &str = include_str!("../sql/intent_insert.sql");
+/// Insert the local effect for an applied intent.
+const EFFECT_INSERT: &str = include_str!("../sql/effect_insert.sql");
+
 /// Single-connection journal for an operator-owned database.
 #[derive(Debug)]
 pub struct Journal(Connection);
@@ -78,17 +85,13 @@ fn stage_intent(tx: &rusqlite::Transaction<'_>, intent: Intent) -> Result<(), Er
         // Only one pending intent may survive a crash. Serialize this check with
         // insertion so competing writers cannot both admit different commands.
         let pending: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pending WHERE slot=1)",
-                [],
-                |row| row.get(0),
-            )
+            .query_row(PENDING_EXISTS, [], |row| row.get(0))
             .map_err(|err| storage(&err))?;
         if pending {
             return Err(Error::new(demo_ports::PortErrorKind::Ambiguous, 106));
         }
         tx.execute(
-            "INSERT INTO intents(id,step_mm,digest) VALUES(?1,?2,?3)",
+            INTENT_INSERT,
             rusqlite::params![
                 intent.command_id.as_u64().to_be_bytes(),
                 intent.step_mm.as_u32(),
@@ -108,11 +111,8 @@ fn stage_effect(tx: &rusqlite::Transaction<'_>, intent: Intent) -> Result<bool, 
         Recovery::Absent => Err(DENIED),
         Recovery::Applied => Ok(false),
         Recovery::Pending => {
-            tx.execute(
-                "INSERT INTO effects(id) VALUES(?1)",
-                [intent.command_id.as_u64().to_be_bytes()],
-            )
-            .map_err(|err| storage(&err))?;
+            tx.execute(EFFECT_INSERT, [intent.command_id.as_u64().to_be_bytes()])
+                .map_err(|err| storage(&err))?;
             Ok(true)
         }
     }

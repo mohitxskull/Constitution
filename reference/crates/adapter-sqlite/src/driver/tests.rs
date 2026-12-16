@@ -149,6 +149,10 @@ fn interrupt(dir: &Path, point: &str) {
 
 #[cfg(unix)]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test-only crash injection seam; production config is read in bins/*/src/config.rs"
+)]
 fn journal_crash_matrix_recovers_committed_prefix() {
     if let Some(point) = std::env::var_os("DEMO_SQL_CRASH_POINT") {
         interrupted_writer(point.to_str().expect("cut point"));

@@ -45,7 +45,7 @@ fn needle_constitution_version_mismatch_rejected() {
         "> **Status:** NORMATIVE · **Version:** 9.9 ·\n",
     )
     .expect("write constitution");
-    let err = check_constitution_version(&dir, "2.1").expect_err("version drift must fail");
+    let err = check_constitution_version(&dir, "3.0").expect_err("version drift must fail");
     assert_eq!(err.rule_id(), "CHAR-03");
     fs::remove_dir_all(&dir).expect("cleanup");
 }
@@ -103,6 +103,10 @@ fn needle_duplicate_public_path_rejected() {
 fn needle_silent_result_discards_and_non_exhaustive_rejected() {
     for (snippet, expected_rule) in [
         ("fn f() { let _ = Ok::<(), ()>(()); }\n", "ERR-03"),
+        (
+            "fn f(result: Result<(), ()>) { if result.is_err() {} }\n",
+            "ERR-03",
+        ),
         ("#[non_exhaustive]\npub enum State { A }\n", "SAFE-09"),
         (
             "#[expect(dead_code, reason = \"x\")]\nfn dead() {}\n",
