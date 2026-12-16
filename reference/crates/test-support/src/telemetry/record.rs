@@ -3,7 +3,7 @@
 use core::fmt;
 
 /// Severity of one telemetry record, ordered from informational to fault.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     /// Routine progress or state transition.
     Info,

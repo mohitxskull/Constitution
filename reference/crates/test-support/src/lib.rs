@@ -10,9 +10,15 @@
 //! - Uses a deterministic xorshift64 generator seeded explicitly by callers so any failure prints
 //!   a single reproducible seed without ambient OS entropy.
 
+mod metric;
 mod simulation;
 mod telemetry;
 
+#[doc(inline)]
+pub use metric::{
+    Error, ErrorKind, LABELS_MAX, Label, LabelSet, Metric, MetricRegistry, Outcome, SERIES_MAX,
+    Series, Snapshot,
+};
 #[doc(inline)]
 pub use simulation::run_seeded_simulation;
 #[doc(inline)]
