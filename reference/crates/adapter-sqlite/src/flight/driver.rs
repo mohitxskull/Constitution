@@ -7,7 +7,7 @@ use demo_ports::Error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::error::{ALREADY_SEALED, INVALID, UNSEALED, storage};
-use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_SCHEMA, SCHEMA_VERSION};
+use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, SCHEMA_VERSION};
 
 use super::codec::{FlightAction, decode_action, encode_action};
 
@@ -108,7 +108,12 @@ impl FlightLog {
         if schema::identity(&connection)? != (0, 0) {
             return Err(INVALID);
         }
-        schema::initialize(&mut connection, FLIGHT_SCHEMA, FLIGHT_APPLICATION_ID, false)?;
+        schema::initialize(
+            &mut connection,
+            FLIGHT_MIGRATIONS,
+            FLIGHT_APPLICATION_ID,
+            false,
+        )?;
         connection
             .execute(
                 "INSERT INTO session(singleton,active_slots,lease_ns,armed_at) VALUES(1,?1,?2,?3)",
@@ -176,7 +181,7 @@ impl FlightLog {
         if schema::identity(&connection)? != (FLIGHT_APPLICATION_ID, SCHEMA_VERSION) {
             return Err(INVALID);
         }
-        schema::verify(&connection, FLIGHT_SCHEMA)?;
+        schema::verify(&connection, FLIGHT_MIGRATIONS)?;
         let config = read_config(&connection)?;
         let actions = read_actions(&connection)?;
         let sealed_state: Option<Vec<u8>> = connection

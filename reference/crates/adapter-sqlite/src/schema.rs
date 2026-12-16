@@ -4,14 +4,21 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use demo_ports::Error;
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest as _, Sha256};
 
 use crate::error::{INVALID, storage};
 
+/// Migration ledger, applied idempotently before any versioned migration.
+pub(super) const MIGRATION_LEDGER: &str = include_str!("../migrations/ledger.sql");
 /// Intent journal schema, loaded from its native SQL artifact.
 pub(super) const INTENT_SCHEMA: &str = include_str!("../migrations/intent_0001_initial.sql");
 /// Flight journal schema, loaded from its native SQL artifact.
 pub(super) const FLIGHT_SCHEMA: &str = include_str!("../migrations/flight_0001_initial.sql");
+/// Ordered migrations for the intent journal.
+pub(super) const INTENT_MIGRATIONS: &[(i64, &str)] = &[(1, INTENT_SCHEMA)];
+/// Ordered migrations for the flight journal.
+pub(super) const FLIGHT_MIGRATIONS: &[(i64, &str)] = &[(1, FLIGHT_SCHEMA)];
 /// Current schema generation for both adapter databases.
 pub(super) const SCHEMA_VERSION: i64 = 1;
 /// `SQLite` application id for the intent journal.
@@ -46,7 +53,7 @@ pub(super) fn identity(connection: &Connection) -> Result<(i64, i64), Error> {
 /// Rejects foreign databases, failed durability settings or schema drift.
 pub(super) fn initialize(
     connection: &mut Connection,
-    migration: &str,
+    migrations: &[(i64, &str)],
     application_id: i64,
     recursive_triggers: bool,
 ) -> Result<(), Error> {
@@ -62,23 +69,63 @@ pub(super) fn initialize(
         return Err(INVALID);
     }
     configure(connection, recursive_triggers)?;
-    if initial == (0, 0) {
+    connection
+        .execute_batch(MIGRATION_LEDGER)
+        .map_err(|err| storage(&err))?;
+    for &(version, migration) in migrations {
+        let checksum = Sha256::digest(migration.as_bytes()).to_vec();
         let tx = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| storage(&err))?;
-        if identity(&tx)? == (0, 0) {
-            tx.execute_batch(migration).map_err(|err| storage(&err))?;
-            tx.pragma_update(None, "application_id", application_id)
+        let stored: Option<Vec<u8>> = tx
+            .query_row(
+                "SELECT checksum FROM schema_migrations WHERE version=?1",
+                [version],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|err| storage(&err))?;
+        match stored {
+            Some(existing) if existing == checksum => {}
+            Some(_) => return Err(INVALID),
+            None => {
+                tx.execute_batch(migration).map_err(|err| storage(&err))?;
+                tx.execute(
+                    "INSERT INTO schema_migrations(version,checksum) VALUES(?1,?2)",
+                    params![version, checksum],
+                )
                 .map_err(|err| storage(&err))?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)
-                .map_err(|err| storage(&err))?;
-        }
-        if identity(&tx)? != (application_id, SCHEMA_VERSION) {
-            return Err(INVALID);
+            }
         }
         tx.commit().map_err(|err| storage(&err))?;
     }
-    verify(connection, migration)
+    let latest: i64 = connection
+        .query_row(
+            "SELECT coalesce(max(version),0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| storage(&err))?;
+    let known = migrations
+        .iter()
+        .map(|(version, _)| *version)
+        .max()
+        .unwrap_or(0);
+    if latest != known {
+        return Err(INVALID);
+    }
+    if identity(connection)? == (0, 0) {
+        connection
+            .pragma_update(None, "application_id", application_id)
+            .map_err(|err| storage(&err))?;
+        connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .map_err(|err| storage(&err))?;
+    }
+    if identity(connection)? != (application_id, SCHEMA_VERSION) {
+        return Err(INVALID);
+    }
+    verify(connection, migrations)
 }
 
 fn configure(connection: &Connection, recursive_triggers: bool) -> Result<(), Error> {
@@ -126,11 +173,16 @@ fn configure(connection: &Connection, recursive_triggers: bool) -> Result<(), Er
 /// Compare the live database with a throwaway database built from `migration`.
 ///
 /// Per-object inventory and normalized SQL avoid depending on concatenated text order.
-pub(super) fn verify(connection: &Connection, migration: &str) -> Result<(), Error> {
+pub(super) fn verify(connection: &Connection, migrations: &[(i64, &str)]) -> Result<(), Error> {
     let expected = Connection::open_in_memory().map_err(|err| storage(&err))?;
     expected
-        .execute_batch(migration)
+        .execute_batch(MIGRATION_LEDGER)
         .map_err(|err| storage(&err))?;
+    for &(_, migration) in migrations {
+        expected
+            .execute_batch(migration)
+            .map_err(|err| storage(&err))?;
+    }
     if inventory(&expected)? != inventory(connection)? {
         return Err(INVALID);
     }
@@ -172,41 +224,49 @@ mod tests {
     use demo_core::SINGLE_STEP_MM_MAX;
     use rusqlite::Connection;
 
-    use super::{FLIGHT_SCHEMA, INTENT_SCHEMA, verify};
+    use super::{
+        FLIGHT_MIGRATIONS, INTENT_APPLICATION_ID, INTENT_MIGRATIONS, MIGRATION_LEDGER, initialize,
+        verify,
+    };
 
-    fn migrated(migration: &str) -> Connection {
+    fn migrated(migrations: &[(i64, &str)]) -> Connection {
         let connection = Connection::open_in_memory().expect("memory");
         connection
-            .execute_batch(migration)
-            .expect("migration applies");
+            .execute_batch(MIGRATION_LEDGER)
+            .expect("ledger applies");
+        for &(_, migration) in migrations {
+            connection
+                .execute_batch(migration)
+                .expect("migration applies");
+        }
         connection
     }
 
     #[test]
     fn migration_inventory_accepts_exact_schema() {
-        for migration in [INTENT_SCHEMA, FLIGHT_SCHEMA] {
-            let connection = migrated(migration);
-            verify(&connection, migration).expect("exact schema");
+        for migrations in [INTENT_MIGRATIONS, FLIGHT_MIGRATIONS] {
+            let connection = migrated(migrations);
+            verify(&connection, migrations).expect("exact schema");
         }
     }
 
     #[test]
     fn migration_inventory_rejects_dropped_or_extra_objects() {
-        let connection = migrated(INTENT_SCHEMA);
+        let connection = migrated(INTENT_MIGRATIONS);
         connection
             .execute_batch("DROP TRIGGER retain_intent;")
             .expect("drop");
-        assert!(verify(&connection, INTENT_SCHEMA).is_err());
-        let connection = migrated(FLIGHT_SCHEMA);
+        assert!(verify(&connection, INTENT_MIGRATIONS).is_err());
+        let connection = migrated(FLIGHT_MIGRATIONS);
         connection
             .execute_batch("CREATE INDEX extra ON actions(sequence);")
             .expect("extra");
-        assert!(verify(&connection, FLIGHT_SCHEMA).is_err());
+        assert!(verify(&connection, FLIGHT_MIGRATIONS).is_err());
     }
 
     #[test]
     fn intent_schema_enforces_the_policy_step_bound() {
-        let connection = migrated(INTENT_SCHEMA);
+        let connection = migrated(INTENT_MIGRATIONS);
         let insert = |step: u32| {
             connection.execute(
                 "INSERT INTO intents(id,step_mm,digest) VALUES(?1,?2,zeroblob(32))",
@@ -215,5 +275,26 @@ mod tests {
         };
         insert(SINGLE_STEP_MM_MAX).expect("policy limit");
         assert!(insert(SINGLE_STEP_MM_MAX.checked_add(1).expect("successor")).is_err());
+    }
+
+    #[test]
+    fn ledger_rejects_changed_or_unknown_versions() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("journal.db");
+        let mut db = Connection::open(&path).expect("db");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).expect("create");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).expect("reopen");
+        db.execute_batch(
+            "DROP TRIGGER immutable_migration;
+             UPDATE schema_migrations SET checksum=zeroblob(32);",
+        )
+        .expect("tamper");
+        assert!(initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).is_err());
+        let future = dir.path().join("future.db");
+        let mut db = Connection::open(&future).expect("db");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).expect("create");
+        db.execute_batch("INSERT INTO schema_migrations(version,checksum) VALUES(2,zeroblob(32));")
+            .expect("future");
+        assert!(initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).is_err());
     }
 }
