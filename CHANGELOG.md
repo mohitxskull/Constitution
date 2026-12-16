@@ -1,0 +1,23 @@
+# Changelog
+
+All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
+
+## v6.0
+- **Contradictions resolved:** switched `L0` to `#![cfg_attr(not(test), no_std)]` with `[dev-dependencies]` support; banned `#[non_exhaustive]` on internal workspace enums for exhaustive matching; mandated manual redacted `impl fmt::Debug` on secrets; moved CLI confirmations to `--confirm-token-file`/FD; distinguished pre-allocated `&mut` buffer sinks from `&mut` out-parameters; specified external counting-allocator dev crate for `assert_zero_alloc`; separated operational `SafeHold` (exit `5`) from release `SIGABRT` (`134`) + external watchdog; scoped 12-entry cap to `src/` and `tests/`; scoped `multiple-versions = "deny"` to production (`cargo deny --exclude-dev check bans`, `allow-wildcard-paths = true`, `publish = false`); verified `fixtures/MANIFEST.sha256` via OS `sha256sum -c` in zero-dep `xtask`; separated one-time bootstrap from offline execution; reframed wall-clock timings as engineering targets.
+- **Operability & assurance:** added Table of Contents, stable Rule IDs (`[CHAR-01]`..`[GOV-03]`) with enforcement tags, Interpretation Protocol, 3 Build-Up Conformance Stages, honest regulatory positioning (§0.1), `L1` `Entropy` port, keyed HMAC/Ed25519 signed audit checkpoints, in-code `//! # Threat Model`, `[INV-*]` traceability, HSM key custody lifecycle, release anti-rollback, multi-owner governance, and independent §22 certification.
+- **Reference court & layout:** added compiling `reference/` workspace (`crates/core`, `crates/ports`, `crates/engine-control`, `crates/adapter-memory`, `crates/test-support`, `bins/ctl`, zero-dep `xtask` + self-tested `arch-gate`) passing `cargo xtask verify` and `quick` with exit `0`; standardized prefix-free crate/bin directories and `AGENTS.md`-only discovery.
+
+## v5.0
+- Established `.rs` code and compiler-checked comments (`//!`/`///`/`//`) as the sole source of truth; banned `docs/` trees, standalone ADRs, Markdown runbooks, and subcrate `README.md` files; added `missing_docs = "deny"`, `[workspace.lints.rustdoc]`, `cargo doc --document-private-items`, `.rs` specification-before-bodies planning, and executable-SLOC ceilings.
+
+## v4.0
+- Added concrete non-generic value-boundary Sans-IO engines (`Engine::step`), zero-`mod.rs` convention, single `tests/it.rs` integration binary per crate, compile-speed architecture (§12), de-monomorphization, generational `FixedArena`/`SlotId` blueprint, zero-macro `Error` blueprint, and long-term extensibility (§15).
+
+## v3.0
+- Purged legacy migration ratchets, `#[deprecated]` shims, silent `Result` discards, and flaky-test quarantines; added closed-world crate anatomy, formal naming grammar, zero-friction DX, and operator CLI contract.
+
+## v2.0
+- Generalized from trading-only vocabulary to mission-critical Rust domains, fixed the linear layer stack into a diamond sibling DAG, banned `unsafe` workspace-wide, and added NASA Power-of-10 / TigerStyle safety, DST, and `kani` verification.
+
+## v1.0
+- Initial baseline Rust Codebase Constitution.

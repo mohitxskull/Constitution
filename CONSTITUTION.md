@@ -8,15 +8,6 @@
 > Code and its compiler-checked in-source comments are the **sole source of truth** — external
 > documentation trees are forbidden. Every rule carries a stable ID (`[TAG-NN]`) and enforcement
 > mechanism (`[rustc]`, `[clippy]`, `[rustdoc]`, `[arch-gate]`, `[deny]`, `[test]`, `[review]`).
->
-> **v5.0 -> v6.0 Summary:** Resolved all internal contradictions (`#![cfg_attr(not(test), no_std)]`,
-> internal exhaustive enums vs `#[non_exhaustive]`, redacted secret `Debug`, `--confirm-token-file`,
-> `&mut` buffer sinks, external counting allocator, `SIGABRT` `134` vs in-process `SafeHold`,
-> `--exclude-dev` version bans, bootstrap vs offline execution, `sha256sum` in zero-dep `xtask`,
-> engineering timing targets vs normative stopwatches); added stable Rule IDs, TOC, Interpretation
-> Protocol, 3 Build-Up Conformance Stages, `Entropy` port, keyed signed audit checkpoints,
-> in-code `//! # Threat Model`, `[INV-*]` traceability, independent §22 certification, and a
-> compiling `reference/` workspace proving satisfiability end-to-end.
 
 ## Table of Contents
 
