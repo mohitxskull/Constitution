@@ -155,6 +155,7 @@ fn run_command(root: &Path, program: &str, args: &[&str]) -> Result<(), Error> {
     // to regenerate snapshots.
     let status = Command::new(program)
         .env_remove("TRYBUILD")
+        .env_remove("DEMO_SQL_CRASH_POINT")
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .args(args)

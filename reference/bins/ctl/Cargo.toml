@@ -12,11 +12,13 @@ readme = false
 [dependencies]
 clap.workspace = true
 demo-adapter-memory.workspace = true
+demo-adapter-sqlite.workspace = true
 demo-core.workspace = true
 demo-engine-control.workspace = true
 demo-ports.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 test-support.workspace = true
 
 [lints]

@@ -1,0 +1,22 @@
+[package]
+name = "demo-adapter-sqlite"
+description = "Durable local simulation journal with atomic receipt recovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = false
+
+[dependencies]
+demo-core.workspace = true
+demo-ports.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -728,6 +728,16 @@ pub fn transition(
   are numbered, transactional, checksummed, and tested against `N - 1` snapshots via
   `bins/migrate` (`<project>-migrate`). Backups use native consistent snapshot APIs, pass restore
   drills, and prove crash safety under `kill -9` injection (§13.5).
+- **[STOR-06] `[test][review]` Recovery evidence at commit boundaries:** Define the
+  authoritative evidence for each effect. Only when the effect itself commits in the same
+  transaction as its receipt may receipt absence establish that the effect did not occur.
+  For external effects, missing acknowledgement means `Ambiguous`. Reconcile with the
+  authoritative system before replay. Reject key reuse with changed parameters.
+  Synchronize a disposable child with the test harness immediately before and after each
+  commit. Confirm the requested boundary and actual termination signal, reopen independently,
+  and assert the exact committed state and effect count after recovery and repeated retries.
+  Bound the wait and reject missing checkpoints. Treat process termination, power loss,
+  media corruption and malicious modification as distinct failure models.
 
 ---
 

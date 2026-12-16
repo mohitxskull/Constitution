@@ -27,6 +27,21 @@ cargo xtask verify    # workspace Clippy, rustdoc, doctests, nextest, DST, deny,
 cargo xtask ci        # verify, semantic controls, domain lint and release build
 ```
 
+## Durable local simulation
+
+From `reference/` after `cargo xtask ci`, run the second command twice with the same database in a trusted directory.
+
+```bash
+journal_dir=$(mktemp -d) # once per demonstration
+target/release/demo-ctl actuator step --step-mm 10 --journal-path "$journal_dir/demo.db" --command-id 51 --output json
+```
+
+The SQLite row is the simulated effect. The first call reports one new effect and replay
+reports zero. After interruption retry the original ID and step before new work.
+Keep the database and its WAL together. A missing file creates a fresh journal.
+Unix tests cover process death at four commit boundaries. External delivery and power loss
+require separate evidence.
+
 ## Operational Prompts
 
 - **Plan (`§0.3` / `[CHAR-07]`):** `Read CONSTITUTION.md. Author the compiling .rs specification skeleton (L0 //! # Glossary, //! # Threat Model, //! # Resource Budget, state transition matrices, [INV-*] IDs, documented signatures) passing cargo doc --workspace --no-deps --document-private-items before writing function bodies.`

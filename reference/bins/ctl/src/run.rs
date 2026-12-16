@@ -1,9 +1,10 @@
-//! Composition root wiring `demo-engine-control` (`L2b`) to `demo-adapter-memory` (`L2a`).
+//! Composition root for the in-memory and durable local simulators.
 
 use std::process::ExitCode;
 
 use demo_adapter_memory::{MemoryDriver, SessionClock};
-use demo_core::{CommandId, Digest, Intent, Millimeters};
+use demo_adapter_sqlite::{Journal, Recovery, canonical_intent};
+use demo_core::{CommandId, Millimeters};
 use demo_engine_control::Engine;
 use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
 
@@ -100,11 +101,40 @@ fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
 fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millimeters) -> ExitCode {
     let mut engine = Engine::new(config.engine);
 
-    let mut driver = MemoryDriver::new(config.adapter, 42);
     let mut outbox = Outbox::with_capacity_exact(16);
-    let Ok(command_id) = CommandId::try_new(1) else {
+    let Ok(command_id) = CommandId::try_new(command.journal.as_ref().map_or(1, |(_, id)| *id))
+    else {
         return ExitCode::from(1);
     };
+    let intent = canonical_intent(command_id, step_mm);
+    let mut driver = match prepare(config, command, intent) {
+        Ok(Some(driver)) => driver,
+        Ok(None) => {
+            output::emit_success(command.output, step_mm.as_u32(), false, 0);
+            return ExitCode::SUCCESS;
+        }
+        Err(err) => {
+            output::emit_error(
+                command.output,
+                "STOR-02",
+                "JournalRejected",
+                &err.to_string(),
+                "verify journal, command ID and original parameters before retry",
+            );
+            return ExitCode::from(4);
+        }
+    };
+    execute_intent(&mut engine, &mut driver, command, intent, &mut outbox)
+}
+
+fn execute_intent(
+    engine: &mut Engine,
+    driver: &mut Backend,
+    command: &ParsedCommand,
+    intent: demo_core::Intent,
+    outbox: &mut Outbox,
+) -> ExitCode {
+    let step_mm = intent.step_mm;
     let clock = SessionClock::start();
     let now = clock.sample();
     if let Err(err) = engine.arm_nominal(now) {
@@ -117,12 +147,7 @@ fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millim
         );
         return ExitCode::from(5);
     }
-    let intent = Intent {
-        command_id,
-        step_mm,
-        command_hash: Digest::new([1_u8; 32]),
-    };
-    if let Err(err) = engine.step(now, InboundEvent::SubmitActuation(intent), &mut outbox) {
+    if let Err(err) = engine.step(now, InboundEvent::SubmitActuation(intent), outbox) {
         output::emit_error(
             command.output,
             "AUTH-04",
@@ -136,13 +161,13 @@ fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millim
         return ExitCode::from(5);
     };
     let receipt = *pending;
-    if let Err(err) = driver.persist_intent(receipt) {
+    if let Err(err) = driver.store().persist_intent(receipt) {
         output::emit_error(
             command.output,
             "STOR-01",
-            "Connectivity",
+            "IntentRejected",
             &err.to_string(),
-            "verify durable storage availability before retrying",
+            "retry the original pending ID and parameters before starting new work",
         );
         return ExitCode::from(4);
     }
@@ -150,7 +175,7 @@ fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millim
     if let Err(err) = engine.step(
         clock.sample(),
         InboundEvent::IntentPersisted(receipt),
-        &mut outbox,
+        outbox,
     ) {
         output::emit_error(
             command.output,
@@ -164,25 +189,21 @@ fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millim
     let [OutboundCommand::DispatchReady { command_id: ready }] = outbox.as_slice() else {
         return ExitCode::from(5);
     };
-    if let Err(exit) = dispatch(&mut engine, &mut driver, command, *ready, &clock) {
-        return exit;
-    }
-    output::emit_success(
-        command.output,
-        step_mm.as_u32(),
-        false,
-        driver.transmitted().len(),
-    );
+    let count = match dispatch(engine, driver, command, *ready, &clock) {
+        Ok(count) => count,
+        Err(exit) => return exit,
+    };
+    output::emit_success(command.output, step_mm.as_u32(), false, count);
     ExitCode::SUCCESS
 }
 
 fn dispatch(
     engine: &mut Engine,
-    driver: &mut MemoryDriver,
+    driver: &mut Backend,
     command: &ParsedCommand,
     ready: CommandId,
     clock: &SessionClock,
-) -> Result<(), ExitCode> {
+) -> Result<usize, ExitCode> {
     let permit = match engine.claim_dispatch(clock.sample(), ready) {
         Ok(permit) => permit,
         Err(err) => {
@@ -196,15 +217,52 @@ fn dispatch(
             return Err(ExitCode::from(5));
         }
     };
-    if let Err(err) = driver.transmit(permit, clock.sample()) {
+    let result = match driver {
+        Backend::Memory(memory) => memory.transmit(permit, clock.sample()).map(|()| 1),
+        Backend::Local(journal) => journal.apply(permit, || clock.sample()).map(usize::from),
+    };
+    result.map_err(|err| {
+        let (rule, kind, status) = match (err.kind(), &driver) {
+            (demo_ports::PortErrorKind::Auth, _) => ("AUTH-02", "DispatchDenied", 5),
+            (_, Backend::Local(_)) => ("STOR-01", "JournalRejected", 4),
+            (_, Backend::Memory(_)) => ("WIRE-02", "Connectivity", 4),
+        };
         output::emit_error(
             command.output,
-            "WIRE-02",
-            "Connectivity",
+            rule,
+            kind,
             &err.to_string(),
             "reconcile before retrying",
         );
-        return Err(ExitCode::from(4));
+        ExitCode::from(status)
+    })
+}
+
+enum Backend {
+    Memory(MemoryDriver),
+    Local(Journal),
+}
+
+impl Backend {
+    fn store(&mut self) -> &mut dyn IntentStore {
+        match self {
+            Self::Memory(memory) => memory,
+            Self::Local(journal) => journal,
+        }
     }
-    Ok(())
+}
+
+fn prepare(
+    config: RuntimeConfig,
+    command: &ParsedCommand,
+    intent: demo_core::Intent,
+) -> Result<Option<Backend>, demo_ports::Error> {
+    let Some((path, _)) = &command.journal else {
+        return Ok(Some(Backend::Memory(MemoryDriver::new(config.adapter, 42))));
+    };
+    let journal = Journal::open(std::path::Path::new(path))?;
+    match journal.recover(intent)? {
+        Recovery::Applied => Ok(None),
+        Recovery::Absent | Recovery::Pending => Ok(Some(Backend::Local(journal))),
+    }
 }

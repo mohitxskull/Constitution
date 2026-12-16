@@ -45,6 +45,8 @@ pub struct ParsedCommand {
     pub output: OutputFormat,
     /// Optional path to a `0600` confirmation token file (never raw token on `argv`).
     pub confirm_token_file: Option<String>,
+    /// Dedicated local simulation journal and stable nonzero request key.
+    pub journal: Option<(String, u64)>,
 }
 
 /// Top-level CLI invocation result.
@@ -104,6 +106,20 @@ fn build_actuator_subcommand() -> Command {
                         .required(true)
                         .value_parser(clap::value_parser!(u32))
                         .help("Target displacement in millimeters (u32)"),
+                )
+                .arg(
+                    Arg::new("journal-path")
+                        .long("journal-path")
+                        .requires("command-id")
+                        .value_name("DATABASE")
+                        .help("Dedicated SQLite simulation file in a trusted directory. Retry with the original ID and parameters."),
+                )
+                .arg(
+                    Arg::new("command-id")
+                        .long("command-id")
+                        .requires("journal-path")
+                        .value_parser(clap::value_parser!(u64).range(1..))
+                        .help("Stable nonzero idempotency key for this journal"),
                 )
                 .arg(
                     Arg::new("dry-run")
@@ -220,6 +236,10 @@ fn parse_actuator(actuator_matches: &clap::ArgMatches) -> Result<Invocation, Err
         dry_run,
         output,
         confirm_token_file,
+        journal: step_matches
+            .get_one::<String>("journal-path")
+            .cloned()
+            .zip(step_matches.get_one::<u64>("command-id").copied()),
     }))
 }
 

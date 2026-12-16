@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "bins/ctl",
     "crates/adapter-memory",
+    "crates/adapter-sqlite",
     "crates/core",
     "crates/engine-control",
     "crates/ports",
@@ -19,6 +20,13 @@ repository = "https://github.com/example/critical-systems-rust-reference"
 publish = false
 
 [workspace.dependencies]
+# Why: Use SQLite transactions and WAL recovery instead of a hand-written journal.
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+# Why: Bind stored records to canonical bytes without a custom hash implementation.
+sha2 = { version = "0.11", default-features = false }
+# Why: Give each crash test a unique, automatically removed database directory.
+tempfile = { version = "3.27", default-features = false }
+demo-adapter-sqlite = { path = "crates/adapter-sqlite" }
 # Why: Pin compiler diagnostics for rejected capability uses instead of accepting any compile error.
 trybuild = { version = "=1.0.125", default-features = false }
 # Why: Decode Tokei file reports structurally without linking its full language registry.

@@ -126,3 +126,48 @@ fn ctl_excess_step_denied_in_preview_and_execution() {
         assert!(result.stderr.is_empty());
     }
 }
+
+#[test]
+fn journal_preview_and_restart_preserve_original_effect() {
+    let dir = tempfile::tempdir().expect("directory");
+    let path = dir.path().join("journal.db");
+    let invoke = |step: &str, preview: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_demo-ctl"));
+        command
+            .args([
+                "actuator",
+                "step",
+                "--step-mm",
+                step,
+                "--output",
+                "json",
+                "--command-id",
+                "51",
+                "--journal-path",
+            ])
+            .arg(&path);
+        if preview {
+            command.arg("--dry-run");
+        }
+        command.output().expect("CLI")
+    };
+    assert!(invoke("10", true).status.success());
+    assert!(!path.exists());
+    let mut journal = demo_adapter_sqlite::Journal::open(&path).expect("journal");
+    let id = demo_core::CommandId::try_new(51).expect("id");
+    let step = demo_core::Millimeters::try_new(10).expect("step");
+    let intent = demo_adapter_sqlite::canonical_intent(id, step);
+    demo_ports::IntentStore::persist_intent(&mut journal, intent).expect("pending");
+    drop(journal);
+    for count in [1, 0] {
+        let output = invoke("10", false);
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains(&format!("\"transmitted_count\":{count}"))
+        );
+    }
+    let conflict = invoke("11", false);
+    assert_eq!(conflict.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&conflict.stdout).contains("JournalRejected"));
+}

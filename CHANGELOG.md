@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## v1.9
+- Added [STOR-06], an opt-in SQLite simulation journal, canonical SHA-256 intents and four synchronized Unix process-crash tests. Repeated requests with matching IDs and parameters report zero new effects.
 - Bound dispatch to a persisted intent and a single-use lease-backed handoff. Added failure-atomic outbox publication, a Ready lifecycle state and tests for all 20 state/event pairs. The reference event, bus, store and arming APIs changed.
 - Restricted permit creation to the policy module and added compiler controls for sibling minting, construction, cloning, defaulting and reuse.
 - Added [LINT-05] and moved Result method checks to Clippy. Added an isolated Dylint arithmetic pass and positive and negative compiler controls to reference CI.
