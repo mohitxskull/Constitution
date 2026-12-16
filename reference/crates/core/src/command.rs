@@ -1,4 +1,4 @@
-//! Command lifecycle state machine and linear capability permit.
+//! Command lifecycle state machine.
 //!
 //! # Single-Writer Table
 //!
@@ -19,16 +19,9 @@
 //! | [`LifecycleState::Ambiguous`] | [`LifecycleEvent::Confirmed`] | authoritative fact | none | [`LifecycleState::Completed`] |
 
 use crate::error::{Error, ErrorKind};
-use crate::id::{CommandId, Digest};
+use crate::id::CommandId;
 use crate::time::MonotonicNanos;
 use crate::unit::Millimeters;
-
-/// Single-use proof that [`crate::policy::evaluate_admission`] approved one actuation.
-#[derive(Debug)]
-#[must_use = "unused capability permit drops authority without executing"]
-pub struct ActuationPermit {
-    command_hash: Digest,
-}
 
 /// Closed lifecycle state for a critical actuation command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,19 +70,6 @@ pub enum Effect {
         /// Command identifier requiring reconciliation.
         command_id: CommandId,
     },
-}
-
-impl ActuationPermit {
-    /// Module-restricted constructor callable solely by [`crate::policy`].
-    pub(crate) const fn mint_internal(command_hash: Digest) -> Self {
-        Self { command_hash }
-    }
-
-    /// Consume the permit by value and return its bound command digest.
-    #[must_use]
-    pub const fn consume(self) -> Digest {
-        self.command_hash
-    }
 }
 
 /// Pure deterministic state transition (`[INV-CORE-04]`) with exhaustive closed-enum matching.

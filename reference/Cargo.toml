@@ -19,6 +19,8 @@ repository = "https://github.com/example/critical-systems-rust-reference"
 publish = false
 
 [workspace.dependencies]
+# Why: Pin compiler diagnostics for rejected capability uses instead of accepting any compile error.
+trybuild = { version = "=1.0.125", default-features = false }
 # Why: Decode Tokei file reports structurally without linking its full language registry.
 serde_json = { version = "1", default-features = false, features = ["std"] }
 # Why: Parse full Rust syntax and visit nodes without matching examples in literals.

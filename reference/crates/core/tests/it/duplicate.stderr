@@ -1,0 +1,11 @@
+error[E0277]: the trait bound `ActuationPermit: Clone` is not satisfied
+ --> tests/it/duplicate.rs:6:22
+  |
+6 |     requires_clone::<ActuationPermit>();
+  |                      ^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `ActuationPermit`
+  |
+note: required by a bound in `requires_clone`
+ --> tests/it/duplicate.rs:3:22
+  |
+3 | fn requires_clone<T: Clone>() {}
+  |                      ^^^^^ required by this bound in `requires_clone`

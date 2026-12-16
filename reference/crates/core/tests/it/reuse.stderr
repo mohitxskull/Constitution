@@ -1,0 +1,16 @@
+error[E0382]: use of moved value: `permit`
+ --> tests/it/reuse.rs:7:19
+  |
+4 |     let permit =
+  |         ------ move occurs because `permit` has type `ActuationPermit`, which does not implement the `Copy` trait
+5 |         evaluate_admission(Millimeters::default(), Digest::new([0; 32])).expect("approved");
+6 |     let _first = permit.consume();
+  |                         --------- `permit` moved due to this method call
+7 |     let _second = permit.consume();
+  |                   ^^^^^^ value used here after move
+  |
+note: `ActuationPermit::consume` takes ownership of the receiver `self`, which moves `permit`
+ --> src/policy.rs
+  |
+  |     pub const fn consume(self) -> Digest {
+  |                          ^^^^

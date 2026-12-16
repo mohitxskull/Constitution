@@ -1,0 +1,5 @@
+error[E0599]: no associated function or constant named `default` found for struct `ActuationPermit` in the current scope
+ --> tests/it/default.rs:4:36
+  |
+4 |     let _forged = ActuationPermit::default();
+  |                                    ^^^^^^^ associated function or constant not found in `ActuationPermit`

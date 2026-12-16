@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## v1.9
+- Restricted permit creation to the policy module and added compiler controls for sibling minting, construction, cloning, defaulting and reuse.
 - Added [LINT-05] and moved Result method checks to Clippy. Added an isolated Dylint arithmetic pass and positive and negative compiler controls to reference CI.
 - Replaced text line counting with Tokei file reports, crate totals and span-bounded inline test counts. Split the gate coordinator to meet the parent module limit.
 - Added tooling-only `syn` and `proc-macro2` for Rust syntax checks and source locations. Removed detector and test file exemptions.

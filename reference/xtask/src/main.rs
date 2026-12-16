@@ -151,7 +151,11 @@ fn run_ci(root: &Path) -> Result<(), Error> {
 }
 
 fn run_command(root: &Path, program: &str, args: &[&str]) -> Result<(), Error> {
+    // Verification must compare committed compiler diagnostics even in a shell set up
+    // to regenerate snapshots.
     let status = Command::new(program)
+        .env_remove("TRYBUILD")
+        .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .args(args)
         .status()

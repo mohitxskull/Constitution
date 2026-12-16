@@ -1,9 +1,28 @@
 //! Pure deny-by-default actuation admission policy (`[INV-CORE-02]`).
 
-use crate::command::ActuationPermit;
 use crate::error::{Error, ErrorKind};
 use crate::id::Digest;
 use crate::unit::Millimeters;
+
+/// Single-use proof that [`crate::policy::evaluate_admission`] approved one actuation.
+#[derive(Debug)]
+#[must_use = "unused capability permit drops authority without executing"]
+pub struct ActuationPermit {
+    command_hash: Digest,
+}
+
+impl ActuationPermit {
+    /// Only the policy can mint authority after validation.
+    const fn mint_internal(command_hash: Digest) -> Self {
+        Self { command_hash }
+    }
+
+    /// Consume the permit by value and return its bound command digest.
+    #[must_use]
+    pub const fn consume(self) -> Digest {
+        self.command_hash
+    }
+}
 
 /// Rule ID recorded when displacement exceeds single-step safety limit.
 pub const RULE_MAX_STEP_MM: u64 = 101;

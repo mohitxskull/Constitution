@@ -181,7 +181,7 @@
   containers like `BTreeMap` and pre-allocated `Vec`), and its **`[dependencies]` table is
   empty**. `rustc` natively makes `std::fs`, `std::net`, `std::env`, `std::thread`,
   `std::process`, `std::time::Instant::now`, `println!`, and `RandomState` `HashMap`
-  uncompilable in production `L0` builds. (`[dev-dependencies]` may include `proptest`;
+  uncompilable in production `L0` builds. (`[dev-dependencies]` may include `proptest` and `trybuild`;
   `#[cfg(kani)]` harnesses are compiled by `cargo kani`.)
 - **[ARCH-02] `[arch-gate]` Proc-macro-free synchronous `L1` & `L2b`:** Neither `L1 ports` nor
   `L2b engines` depends on `serde`, `clap`, `sqlx`, `tokio`, `thiserror`, or any proc-macro or
@@ -512,8 +512,13 @@ pub struct ActuationPermit {
 
 - **[AUTH-01] `[rustc][test]` Unforgeable linear capability permits:** Private fields, module-
   private constructor inside the sole authority module, `#[must_use]`, zero `Clone`/`Copy`/
-  `Default`/`Deserialize`, consumed **by value** (`permit: Permit`). Proven by `trybuild`
-  compile-fail tests.
+  `Default`/`Deserialize`, consumed **by value** (`permit: Permit`). Pair a successful
+  admission and consumption test with separate `trybuild` controls for direct construction,
+  unauthorized minting, cloning, default construction and reuse after a move. Include a
+  sibling-module probe against the actual authority source. External callers alone cannot
+  distinguish private from `pub(crate)` visibility. Pin diagnostics to the intended compiler
+  errors. Never update snapshots in a verification lane. Test runtime enforcement separately
+  at the effect boundary. Ownership alone does not prove an effect required the permit.
 - **[AUTH-02] `[review][test]` Fail-safe boot & triple-proof actuation:** Systems boot into
   `Disarmed`/`Safe`. Moving capital or energizing hardware requires (1) an active monotonic
   watchdog lease, (2) a clear interlock, and (3) a value-consumed permit.

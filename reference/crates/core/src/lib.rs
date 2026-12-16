@@ -49,13 +49,13 @@ pub(crate) mod unit;
 #[doc(inline)]
 pub use arena::{FixedArena, SlotId};
 #[doc(inline)]
-pub use command::{ActuationPermit, Effect, LifecycleEvent, LifecycleState, transition};
+pub use command::{Effect, LifecycleEvent, LifecycleState, transition};
 #[doc(inline)]
 pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use id::{CommandId, Digest, HsmKeyId};
 #[doc(inline)]
-pub use policy::{RULE_MAX_STEP_MM, SINGLE_STEP_MM_MAX, evaluate_admission};
+pub use policy::{ActuationPermit, RULE_MAX_STEP_MM, SINGLE_STEP_MM_MAX, evaluate_admission};
 #[doc(inline)]
 pub use time::MonotonicNanos;
 #[doc(inline)]
