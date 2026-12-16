@@ -26,7 +26,7 @@ fn driver(root: &Path) -> Command {
             "dylint",
             "--fail-on-no-libraries",
             "--path",
-            "../assurance/domain_arithmetic",
+            "assurance/domain_arithmetic",
         ]);
     command
 }
@@ -47,7 +47,7 @@ pub(super) fn run(root: &Path) -> Result<(), Error> {
         .args([
             "metadata",
             "--manifest-path",
-            "../assurance/domain_arithmetic/Cargo.toml",
+            "assurance/domain_arithmetic/Cargo.toml",
             "--format-version",
             "1",
             "--locked",
@@ -63,7 +63,7 @@ pub(super) fn run(root: &Path) -> Result<(), Error> {
         let mut command = driver(root);
         command.args([
             "--manifest-path",
-            "../assurance/probe/Cargo.toml",
+            "assurance/probe/Cargo.toml",
             "--",
             "--locked",
             "--offline",

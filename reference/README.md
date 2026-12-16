@@ -28,7 +28,7 @@ Record a session with `--flight-path <new.db>` on `demo-ctl actuator step`; veri
 ## One-time provisioning from this directory
 
 Use Linux with Rustup, a C toolchain, mold, sha256sum, curl, tar, cargo-nextest, cargo-deny, cargo-machete, cargo-fuzz, cargo-mutants, cargo-public-api and cargo-llvm-cov with an `llvm-tools-preview` component.
-Keep the sibling `assurance/` directory with this checkout. The tools build with Rust 1.99.1. The product uses 1.100.1. The isolated lint uses a dated nightly; Miri, careful, ASan and fuzzing use the `nightly` toolchain.
+The `assurance/` tree ships inside this workspace root. The tools build with Rust 1.99.1. The product uses 1.100.1. The isolated lint uses a dated nightly; Miri, careful, ASan and fuzzing use the `nightly` toolchain.
 
 ```bash
 set -e
@@ -39,11 +39,11 @@ work=$(mktemp -d)
 curl -fsSL https://static.crates.io/crates/tokei/tokei-15.0.0.crate -o "$work/tokei.crate"
 echo "cee2d8d958bbbe166867f95c85eb95ce0c67cdf6377ef8cd3186ce843c3f752c  $work/tokei.crate" | sha256sum -c -
 tar -xzf "$work/tokei.crate" -C "$work"
-cp ../assurance/tokei/Cargo.lock "$work/tokei-15.0.0/Cargo.lock"
+cp assurance/tokei/Cargo.lock "$work/tokei-15.0.0/Cargo.lock"
 cargo +1.99.1 install --locked --path "$work/tokei-15.0.0"
 cargo fetch --locked
-cargo fetch --locked --manifest-path ../assurance/domain_arithmetic/Cargo.toml
-cargo dylint --path ../assurance/domain_arithmetic --fail-on-no-libraries --no-deps -p demo-core -p 'demo-engine-*' -- --locked --offline
+cargo fetch --locked --manifest-path assurance/domain_arithmetic/Cargo.toml
+cargo dylint --path assurance/domain_arithmetic --fail-on-no-libraries --no-deps -p demo-core -p 'demo-engine-*' -- --locked --offline
 cargo xtask ci
 ```
 

@@ -12,6 +12,7 @@ const ALLOWED_ROOT_ENTRIES: &[&str] = &[
     "Cargo.lock",
     "Cargo.toml",
     "README.md",
+    "assurance",
     "benches",
     "bins",
     "clippy.toml",

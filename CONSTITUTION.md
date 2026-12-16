@@ -283,6 +283,7 @@ impl Engine {
 │   │   └── src/{lib.rs, error.rs, config.rs, codec.rs, driver.rs, schema.rs}
 │   └── test-support/                # dev-only fakes, contract suites, DST, zero-alloc gate
 ├── xtask/                           # isolated workspace gate & automation binary
+├── assurance/                       # isolated compiler-lint workspace (outside the product workspace)
 ├── fuzz/                            # cargo-fuzz targets + fuzz/corpus/<target>/
 ├── benches/                         # deterministic instruction-count & latency benchmarks
 └── fixtures/                        # golden wire/hash/replay vectors + MANIFEST.sha256
@@ -292,7 +293,8 @@ impl Engine {
   files, stray dotfiles, Makefiles, shell scripts, `docs/` folders, and `.md` files inside any
   subdirectory fail `arch-gate`. Optional `deploy/` holds provisioning manifests only; optional
   `vendor/` holds vendored crates for air-gapped builds; optional `supply-chain/` holds `cargo-vet`
-  audit data. Keep `xtask` isolated from product crates.
+  audit data; optional `assurance/` holds an isolated compiler-lint workspace. Keep `xtask`
+  isolated from product crates.
   Limit direct runtime dependencies to the default registry's `toml`, `cargo_metadata`,
   `syn`, `proc-macro2` and `serde_json` for manifests, Cargo resolution, Rust syntax,
   source locations and machine-readable tool reports, subject to §17. Verify `fixtures/MANIFEST.sha256` via OS `sha256sum -c`
