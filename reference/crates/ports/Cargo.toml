@@ -1,10 +1,13 @@
 [package]
 name = "demo-ports"
+description = "Synchronous boundary envelopes, adapter driver contracts, and crypto/entropy ports (L1)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = false
 
 [dependencies]
 demo-core.workspace = true

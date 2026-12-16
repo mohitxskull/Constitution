@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use demo_adapter_memory::MemoryDriver;
 use demo_core::{CommandId, Digest, Millimeters, MonotonicNanos};
 use demo_engine_control::Engine;
-use demo_ports::{InboundEvent, OutboundCommand, Outbox, bus::ActuationBus, store::IntentStore};
+use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
 
 use crate::cli::ParsedCommand;
 use crate::config::RuntimeConfig;
@@ -15,8 +15,8 @@ use crate::output;
 pub fn execute(cmd: &ParsedCommand) -> ExitCode {
     let config = match RuntimeConfig::default_bounded() {
         Ok(cfg) => cfg,
-        Err(msg) => {
-            output::emit_error(cmd.output, "CONFIG", "InvalidInput", &msg);
+        Err(err) => {
+            output::emit_error(cmd.output, err.code(), "InvalidInput", &err.to_string());
             return ExitCode::from(2);
         }
     };
@@ -34,13 +34,16 @@ pub fn execute(cmd: &ParsedCommand) -> ExitCode {
     if let Some(path) = &cmd.confirm_token_file
         && std::fs::metadata(path).is_err()
     {
-        output::emit_error(
-            cmd.output,
+        let err = crate::error::Error::new(
+            crate::error::ErrorKind::Auth,
             "CLI-04",
-            "Auth",
             "confirmation token file unreadable; provide a 0600 token file",
         );
-        return ExitCode::from(3);
+        output::emit_error(cmd.output, err.code(), "Auth", &err.to_string());
+        return match err.kind() {
+            crate::error::ErrorKind::Auth => ExitCode::from(3),
+            crate::error::ErrorKind::InvalidInput => ExitCode::from(2),
+        };
     }
     run_live_step(config, cmd, step_mm)
 }

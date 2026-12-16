@@ -3,18 +3,23 @@
 //! # Threat Model
 //!
 //! Untrusted wire frames may be truncated, oversized, carry trailing bytes, or declare mismatched
-//! protocol versions. [`codec::decode_command_frame`] enforces [`codec::FRAME_BYTES_MAX`] and
-//! exact length matching before constructing domain types.
+//! protocol versions. [`decode_command_frame`] enforces [`FRAME_BYTES_MAX`] and exact length
+//! matching before constructing domain types.
 //!
 //! # Resource Budget
 //!
 //! Bounded frame buffers (`<= 64` bytes per command frame) and pre-sized driver tables.
 
-pub mod codec;
-pub mod config;
-pub mod driver;
-pub mod error;
+pub(crate) mod codec;
+pub(crate) mod config;
+pub(crate) mod driver;
+pub(crate) mod error;
 
+#[doc(inline)]
+pub use codec::{
+    COMMAND_FRAME_BYTES, FRAME_BYTES_MAX, PROTOCOL_VERSION, decode_command_frame,
+    encode_command_frame,
+};
 #[doc(inline)]
 pub use config::AdapterConfig;
 #[doc(inline)]

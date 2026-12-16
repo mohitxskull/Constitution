@@ -15,6 +15,46 @@ fn live_needle_rejects_deprecated_attribute() {
 }
 
 #[test]
+fn live_needle_rejects_non_exhaustive_on_internal_enum() {
+    let err = check_rust_source(
+        Path::new("crates/core/src/sample.rs"),
+        "#[non_exhaustive]\npub enum State { A }\n",
+    )
+    .expect_err("detector must catch #[non_exhaustive]");
+    assert!(err.contains("[SAFE-09]"), "unexpected error: {err}");
+}
+
+#[test]
+fn live_needle_rejects_duplicate_public_path() {
+    let err = check_rust_source(
+        Path::new("crates/core/src/lib.rs"),
+        "pub mod arena;\npub use arena::SlotId;\n",
+    )
+    .expect_err("detector must catch duplicate pub mod + pub use");
+    assert!(err.contains("[MOD-06]"), "unexpected error: {err}");
+}
+
+#[test]
+fn live_needle_rejects_hashmap_in_engine() {
+    let err = check_rust_source(
+        Path::new("crates/engine-control/src/sample.rs"),
+        "use std::collections::HashMap;\n",
+    )
+    .expect_err("detector must catch HashMap in engine");
+    assert!(err.contains("[SAFE-04]"), "unexpected error: {err}");
+}
+
+#[test]
+fn live_needle_rejects_env_var_outside_bins() {
+    let err = check_rust_source(
+        Path::new("crates/adapter-memory/src/sample.rs"),
+        "fn f() { let _x = std::env::var(\"FOO\"); }\n",
+    )
+    .expect_err("detector must catch std::env::var outside bins");
+    assert!(err.contains("[MOD-07]"), "unexpected error: {err}");
+}
+
+#[test]
 fn live_needle_rejects_silent_let_underscore_discard() {
     let err = check_rust_source(
         Path::new("crates/core/src/sample.rs"),

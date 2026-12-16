@@ -13,6 +13,14 @@ pub struct Digest([u8; 32]);
 impl CommandId {
     /// Parse a non-zero command identifier.
     ///
+    /// ```
+    /// use demo_core::{CommandId, ErrorKind};
+    ///
+    /// assert_eq!(CommandId::try_new(42)?.as_u64(), 42);
+    /// assert_eq!(CommandId::try_new(0).unwrap_err().kind(), ErrorKind::BoundExceeded);
+    /// # Ok::<(), demo_core::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::BoundExceeded`] if `raw` is zero.

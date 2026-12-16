@@ -4,7 +4,7 @@
 //!
 //! - `[INV-ENG-01]`: Persist-before-effect — [`demo_ports::OutboundCommand::TransmitBus`] is
 //!   emitted only after [`demo_ports::InboundEvent::IntentPersisted`] confirms durable storage.
-//! - `[INV-ENG-02]`: Watchdog renewals emit only when [`interlock::OperatingMode`] is not halted.
+//! - `[INV-ENG-02]`: Watchdog renewals emit only when [`OperatingMode`] is not halted.
 //!
 //! # Threat Model
 //!
@@ -15,12 +15,12 @@
 //!
 //! Zero dynamic heap allocations on hot [`Engine::step`] ticks once initialized.
 
-pub mod config;
-pub mod error;
-pub mod interlock;
-pub mod reconcile;
-pub mod state;
-pub mod step;
+pub(crate) mod config;
+pub(crate) mod error;
+pub(crate) mod interlock;
+pub(crate) mod reconcile;
+pub(crate) mod state;
+pub(crate) mod step;
 
 #[doc(inline)]
 pub use config::EngineConfig;
@@ -28,5 +28,9 @@ pub use config::EngineConfig;
 pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use interlock::OperatingMode;
+#[doc(inline)]
+pub use reconcile::{is_ambiguous, queue_ambiguous_queries};
+#[doc(inline)]
+pub use state::{EngineState, TrackedCommand};
 #[doc(inline)]
 pub use step::Engine;

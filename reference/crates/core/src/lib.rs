@@ -24,28 +24,30 @@
 //!
 //! # Resource Budget
 //!
-//! Zero heap allocations per [`command::transition`] call; fixed stack frames only.
+//! Zero heap allocations per [`transition`] call; fixed stack frames only.
 
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
 
-pub mod arena;
-pub mod command;
-pub mod error;
-pub mod id;
-pub mod policy;
-pub mod time;
-pub mod unit;
+pub(crate) mod arena;
+pub(crate) mod command;
+pub(crate) mod error;
+pub(crate) mod id;
+pub(crate) mod policy;
+pub(crate) mod time;
+pub(crate) mod unit;
 
 #[doc(inline)]
 pub use arena::{FixedArena, SlotId};
 #[doc(inline)]
-pub use command::{ActuationPermit, Effect, LifecycleEvent, LifecycleState, SecretKey};
+pub use command::{ActuationPermit, Effect, LifecycleEvent, LifecycleState, SecretKey, transition};
 #[doc(inline)]
 pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use id::{CommandId, Digest};
 #[doc(inline)]
+pub use policy::{RULE_MAX_STEP_MM, SINGLE_STEP_MM_MAX, evaluate_admission};
+#[doc(inline)]
 pub use time::MonotonicNanos;
 #[doc(inline)]
-pub use unit::Millimeters;
+pub use unit::{Millimeters, TRAVEL_MM_MAX};

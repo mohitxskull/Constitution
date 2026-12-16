@@ -1,10 +1,13 @@
 [package]
 name = "demo-core"
+description = "Pure zero-dependency no_std domain model, SI units, generational arenas, and state transitions (L0)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = false
 
 [dependencies]
 

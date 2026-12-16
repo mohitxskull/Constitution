@@ -2,6 +2,10 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v1.6
+- Mandated per-crate `description = "..."` and workspace-inherited `readme = false`, `publish = false`, and `repository` in `[ARCH-08]` and `[LINT-03]`.
+- Hardened `reference/` to full self-compliance: fixed duplicate public paths (`[MOD-06]`), added typed `bins/ctl/src/error.rs` eliminating `Result<_, String>` (`[ERR-02]`), added JSON string escaping in `bins/ctl/src/output.rs`, added executable doctests in `crates/core`, added `cargo xtask ci` with `--locked` on all Cargo invocations, and expanded `xtask/src/gate.rs` to dynamically scan all `engine-*`/`adapter-*` crates and enforce all `[LINT-03]` detectors with live-needle self-tests.
+
 ## v1.5
 - **Contradictions resolved:** switched `L0` to `#![cfg_attr(not(test), no_std)]` with `[dev-dependencies]` support; banned `#[non_exhaustive]` on internal workspace enums for exhaustive matching; mandated manual redacted `impl fmt::Debug` on secrets; moved CLI confirmations to `--confirm-token-file`/FD; distinguished pre-allocated `&mut` buffer sinks from `&mut` out-parameters; specified external counting-allocator dev crate for `assert_zero_alloc`; separated operational `SafeHold` (exit `5`) from release `SIGABRT` (`134`) + external watchdog; scoped 12-entry cap to `src/` and `tests/`; scoped `multiple-versions = "deny"` to production (`cargo deny --exclude-dev check bans`, `allow-wildcard-paths = true`, `publish = false`); verified `fixtures/MANIFEST.sha256` via OS `sha256sum -c` in zero-dep `xtask`; separated one-time bootstrap from offline execution; reframed wall-clock timings as engineering targets.
 - **Operability & assurance:** added Table of Contents, stable Rule IDs (`[CHAR-01]`..`[GOV-03]`) with enforcement tags, Interpretation Protocol, 3 Build-Up Conformance Stages, honest regulatory positioning (§0.1), `L1` `Entropy` port, keyed HMAC/Ed25519 signed audit checkpoints, in-code `//! # Threat Model`, `[INV-*]` traceability, HSM key custody lifecycle, release anti-rollback, multi-owner governance, and independent §22 certification.

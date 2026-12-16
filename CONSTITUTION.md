@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.5 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 1.6 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -253,11 +253,13 @@ impl Engine {
   `L2a` separates `config.rs`, `codec.rs`, `driver.rs` (or `client.rs`), `error.rs`; `L2b`
   separates `config.rs`, `state.rs`, `step.rs`, `interlock.rs`, `reconcile.rs`, `error.rs`; `L3`
   separates `main.rs` (<= 50 SLOC), `cli.rs`, `config.rs`, `run.rs`, `output.rs`.
-- **[ARCH-08] `[arch-gate]` Workspace inheritance & automatic discovery:** Root `Cargo.toml`
-  owns `edition = "2024"`, `rust-version`, `version`, `license`, `[workspace.dependencies]`, and
-  `[workspace.lints]`; members inherit via `.workspace = true`. `AGENTS.md` holds only a 3-line
-  binding pointer to `CONSTITUTION.md`. Root `README.md` is capped at **<= 50 lines** (system
-  identity + `cargo xtask` commands only).
+- **[ARCH-08] `[arch-gate]` Workspace inheritance, crate metadata & automatic discovery:** Root
+  `Cargo.toml` owns `edition = "2024"`, `rust-version`, `version`, `license`, `repository`,
+  `publish = false`, `[workspace.dependencies]`, and `[workspace.lints]`; members inherit via
+  `.workspace = true`, and every member crate defines a concise one-line `description = "..."`
+  and `readme = false` in `[package]`. `AGENTS.md` holds only a 3-line binding pointer to
+  `CONSTITUTION.md`. Root `README.md` is capped at **<= 50 lines** (system identity +
+  `cargo xtask` commands only).
 
 ### 1.3 Binaries and feature isolation
 
@@ -911,8 +913,9 @@ too-many-arguments-threshold = 5
   (emitting 3-part diagnostics: `[RULE-ID] path:line`, violated rule, exact remediation) checking:
   1. Closed-world root whitelist (`.cargo/config.toml`, `README.md <= 50` lines), zero `docs/`
      and zero subcrate `.md` files, zero `mod.rs` anywhere, max 1 `tests/it.rs` per crate, zero
-     `build.rs` in `crates/*`, empty `[dependencies]` in `L0` and `xtask`, crate naming grammar,
-     layer skeletons, orphan-library absence, and `fixtures/MANIFEST.sha256` (`sha256sum -c`).
+     `build.rs` in `crates/*`, empty `[dependencies]` in `L0` and `xtask`, non-empty `description`
+     and `readme = false` in every crate `Cargo.toml`, crate naming grammar, layer
+     skeletons, orphan-library absence, and `fixtures/MANIFEST.sha256` (`sha256sum -c`).
   2. Diamond DAG (`depth <= 4`), `#![cfg_attr(not(test), no_std)]` on `L0`, zero proc-macro/
      async/I/O deps in `L0`/`L1`/`L2b`, zero edges between `adapter-*` and `engine-*`, zero
      leaked third-party types in `L0`/`L1`/`L2b`, and zero `#[non_exhaustive]` on internal

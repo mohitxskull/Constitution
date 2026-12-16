@@ -28,6 +28,15 @@ impl Millimeters {
 
     /// Checked addition staying within [`TRAVEL_MM_MAX`].
     ///
+    /// ```
+    /// use demo_core::Millimeters;
+    ///
+    /// let a = Millimeters::try_new(100)?;
+    /// let b = Millimeters::try_new(50)?;
+    /// assert_eq!(a.try_add(b)?.as_u32(), 150);
+    /// # Ok::<(), demo_core::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::NumericOverflow`] on `u32` overflow or [`ErrorKind::BoundExceeded`]

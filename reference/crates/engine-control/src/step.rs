@@ -2,7 +2,7 @@
 
 use demo_core::{
     CommandId, Digest, Effect, LifecycleEvent, LifecycleState, Millimeters, MonotonicNanos,
-    command::transition, policy::evaluate_admission,
+    evaluate_admission, transition,
 };
 use demo_ports::{InboundEvent, OutboundCommand, Outbox};
 

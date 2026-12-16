@@ -9,17 +9,25 @@
 //! All external adapter outcomes classify exhaustively into [`PortErrorKind`] without collapsing
 //! unknown responses into success or rejection.
 
-pub mod bus;
-pub mod crypto;
-pub mod entropy;
-pub mod error;
-pub mod event;
-pub mod outbox;
-pub mod store;
+pub(crate) mod bus;
+pub(crate) mod crypto;
+pub(crate) mod entropy;
+pub(crate) mod error;
+pub(crate) mod event;
+pub(crate) mod outbox;
+pub(crate) mod store;
 
+#[doc(inline)]
+pub use bus::ActuationBus;
+#[doc(inline)]
+pub use crypto::SignatureVerifier;
+#[doc(inline)]
+pub use entropy::Entropy;
 #[doc(inline)]
 pub use error::{Error, PortErrorKind};
 #[doc(inline)]
 pub use event::InboundEvent;
 #[doc(inline)]
 pub use outbox::{OutboundCommand, Outbox};
+#[doc(inline)]
+pub use store::IntentStore;

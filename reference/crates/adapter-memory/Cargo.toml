@@ -1,10 +1,13 @@
 [package]
 name = "demo-adapter-memory"
+description = "In-memory storage, actuation bus, and explicit big-endian wire codec adapter (L2a)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = false
 
 [dependencies]
 demo-core.workspace = true

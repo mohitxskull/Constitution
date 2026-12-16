@@ -1,4 +1,4 @@
-//! Pure `stdout` data contract and `stderr` diagnostics writer.
+//! Pure `stdout` data contract and `stderr` diagnostics writer with strict JSON string escaping.
 
 use std::io::{self, Write};
 
@@ -21,8 +21,11 @@ pub fn emit_success(format: OutputFormat, step_mm: u32, dry_run: bool, transmitt
 pub fn emit_error(format: OutputFormat, code: &str, kind: &str, message: &str) {
     match format {
         OutputFormat::Json => {
+            let escaped_code = escape_json_str(code);
+            let escaped_kind = escape_json_str(kind);
+            let escaped_msg = escape_json_str(message);
             let line = format!(
-                "{{\"schema_version\":1,\"ok\":false,\"error\":{{\"code\":\"{code}\",\"kind\":\"{kind}\",\"message\":\"{message}\"}}}}"
+                "{{\"schema_version\":1,\"ok\":false,\"error\":{{\"code\":\"{escaped_code}\",\"kind\":\"{escaped_kind}\",\"message\":\"{escaped_msg}\"}}}}"
             );
             write_stdout_line(&line);
         }
@@ -30,6 +33,24 @@ pub fn emit_error(format: OutputFormat, code: &str, kind: &str, message: &str) {
             write_stderr_line(&format!("[{code}] ({kind}) {message}"));
         }
     }
+}
+
+/// Escape control characters, quotes, and backslashes for RFC 8259 JSON strings.
+#[must_use]
+pub fn escape_json_str(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Write one line to `stdout` while explicitly handling I/O failure.
@@ -45,5 +66,18 @@ pub fn write_stderr_line(line: &str) {
     let mut handle = io::stderr().lock();
     if writeln!(handle, "{line}").is_err() {
         // Terminal stderr sink closed; no further output channel exists.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_json_str_escapes_quotes_backslashes_and_newlines() {
+        assert_eq!(
+            escape_json_str("bad \"val\" \\ \n"),
+            "bad \\\"val\\\" \\\\ \\n"
+        );
     }
 }

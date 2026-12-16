@@ -1,10 +1,13 @@
 [package]
 name = "demo-ctl"
+description = "Operator CLI composition root wiring adapters to the control engine (L3)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = false
 
 [dependencies]
 demo-adapter-memory.workspace = true

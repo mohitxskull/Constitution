@@ -1,5 +1,7 @@
 //! Resource-first `<bin> <noun> <verb> [flags]` CLI parser with compiled operator recovery help.
 
+use crate::error::{Error, ErrorKind};
+
 /// Output encoding format for `stdout`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -37,8 +39,8 @@ pub enum Invocation {
 ///
 /// # Errors
 ///
-/// Returns a 3-part diagnostic string on invalid arguments or forbidden flags.
-pub fn parse(args: &[String]) -> Result<Invocation, String> {
+/// Returns a typed [`Error`] on invalid arguments or forbidden flags.
+pub fn parse(args: &[String]) -> Result<Invocation, Error> {
     if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
         return Ok(Invocation::Help(help_text()));
     }
@@ -49,25 +51,39 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         )));
     }
     if args.iter().any(|a| a == "--force") {
-        return Err(String::from(
-            "[CLI-04] `--force` is forbidden: safety interlocks cannot be bypassed; use `--dry-run` and `--confirm-token-file <path>`",
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-04",
+            "`--force` is forbidden: safety interlocks cannot be bypassed; use `--dry-run` and `--confirm-token-file <path>`",
         ));
     }
     let Some(noun) = args.first().map(String::as_str) else {
-        return Err(String::from("[CLI-01] missing noun; run `demo-ctl --help`"));
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-01",
+            "missing noun; run `demo-ctl --help`",
+        ));
     };
     let Some(verb) = args.get(1).map(String::as_str) else {
-        return Err(String::from("[CLI-01] missing verb; run `demo-ctl --help`"));
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-01",
+            "missing verb; run `demo-ctl --help`",
+        ));
     };
     if (noun, verb) != ("actuator", "step") {
-        return Err(format!(
-            "[CLI-01] unknown command `{noun} {verb}`; expected `demo-ctl actuator step --step-mm <u32>`"
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-01",
+            format!(
+                "unknown command `{noun} {verb}`; expected `demo-ctl actuator step --step-mm <u32>`"
+            ),
         ));
     }
     parse_step_flags(args.get(2..).unwrap_or(&[]))
 }
 
-fn parse_step_flags(flags: &[String]) -> Result<Invocation, String> {
+fn parse_step_flags(flags: &[String]) -> Result<Invocation, Error> {
     let mut step_mm: Option<u32> = None;
     let mut dry_run = false;
     let mut output = OutputFormat::Text;
@@ -77,41 +93,70 @@ fn parse_step_flags(flags: &[String]) -> Result<Invocation, String> {
     while let Some(flag) = iter.next() {
         match flag.as_str() {
             "--step-mm" => {
-                let raw = iter
-                    .next()
-                    .ok_or_else(|| String::from("[CLI-03] `--step-mm` requires a u32 value"))?;
-                step_mm = Some(
-                    raw.parse::<u32>()
-                        .map_err(|_| format!("[CLI-03] invalid `--step-mm` value `{raw}`"))?,
-                );
+                let raw = iter.next().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidInput,
+                        "CLI-03",
+                        "`--step-mm` requires a u32 value",
+                    )
+                })?;
+                step_mm = Some(raw.parse::<u32>().map_err(|_| {
+                    Error::new(
+                        ErrorKind::InvalidInput,
+                        "CLI-03",
+                        format!("invalid `--step-mm` value `{raw}`"),
+                    )
+                })?);
             }
             "--dry-run" => dry_run = true,
             "--output" => {
-                let raw = iter
-                    .next()
-                    .ok_or_else(|| String::from("[CLI-02] `--output` requires `text` or `json`"))?;
+                let raw = iter.next().ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidInput,
+                        "CLI-02",
+                        "`--output` requires `text` or `json`",
+                    )
+                })?;
                 output = match raw.as_str() {
                     "text" => OutputFormat::Text,
                     "json" => OutputFormat::Json,
-                    _ => return Err(format!("[CLI-02] unsupported `--output {raw}`")),
+                    _ => {
+                        return Err(Error::new(
+                            ErrorKind::InvalidInput,
+                            "CLI-02",
+                            format!("unsupported `--output {raw}`"),
+                        ));
+                    }
                 };
             }
             "--confirm-token-file" => {
                 let path = iter.next().ok_or_else(|| {
-                    String::from("[CLI-04] `--confirm-token-file` requires a path")
+                    Error::new(
+                        ErrorKind::InvalidInput,
+                        "CLI-04",
+                        "`--confirm-token-file` requires a path",
+                    )
                 })?;
                 confirm_token_file = Some(path.clone());
             }
             other => {
-                return Err(format!(
-                    "[CLI-03] unknown flag `{other}`; run `demo-ctl --help` for valid unit-suffixed flags"
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "CLI-03",
+                    format!(
+                        "unknown flag `{other}`; run `demo-ctl --help` for valid unit-suffixed flags"
+                    ),
                 ));
             }
         }
     }
 
     let step = step_mm.ok_or_else(|| {
-        String::from("[CLI-03] missing required `--step-mm <u32>`; run `demo-ctl --help`")
+        Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-03",
+            "missing required `--step-mm <u32>`; run `demo-ctl --help`",
+        )
     })?;
     Ok(Invocation::Command(ParsedCommand {
         step_mm: step,

@@ -3,9 +3,7 @@
 use std::collections::BTreeMap;
 
 use demo_core::{CommandId, Millimeters};
-use demo_ports::{
-    Error as PortError, PortErrorKind, bus::ActuationBus, entropy::Entropy, store::IntentStore,
-};
+use demo_ports::{ActuationBus, Entropy, Error as PortError, IntentStore, PortErrorKind};
 
 use crate::config::AdapterConfig;
 

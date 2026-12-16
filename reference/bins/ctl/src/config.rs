@@ -3,6 +3,8 @@
 use demo_adapter_memory::AdapterConfig;
 use demo_engine_control::EngineConfig;
 
+use crate::error::{Error, ErrorKind};
+
 /// Validated runtime configuration assembled once at startup.
 #[derive(Debug, Clone, Copy)]
 pub struct RuntimeConfig {
@@ -17,10 +19,12 @@ impl RuntimeConfig {
     ///
     /// # Errors
     ///
-    /// Returns a diagnostic string if any static bound fails validation.
-    pub fn default_bounded() -> Result<Self, String> {
-        let engine = EngineConfig::try_new(64, 1_000_000).map_err(|err| err.to_string())?;
-        let adapter = AdapterConfig::try_new(64).map_err(|err| err.to_string())?;
+    /// Returns a typed [`Error`] if any static bound fails validation.
+    pub fn default_bounded() -> Result<Self, Error> {
+        let engine = EngineConfig::try_new(64, 1_000_000)
+            .map_err(|err| Error::new(ErrorKind::InvalidInput, "CONFIG", err.to_string()))?;
+        let adapter = AdapterConfig::try_new(64)
+            .map_err(|err| Error::new(ErrorKind::InvalidInput, "CONFIG", err.to_string()))?;
         Ok(Self { engine, adapter })
     }
 }

@@ -63,7 +63,7 @@ pub fn run_all(root: &Path) -> Result<(), String> {
     check_readme_budget(root)?;
     check_fixtures_manifest(root)?;
     check_tree_rules(root)?;
-    check_dag_and_purity(root)?;
+    check_dag_and_manifests(root)?;
     Ok(())
 }
 
@@ -116,8 +116,7 @@ pub fn check_fixtures_manifest(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Walk `crates/`, `bins/`, and `xtask/` verifying zero `mod.rs`, zero subcrate `.md`, single
-/// `tests/it.rs`, weasel-word bans, directory caps, and forbidden source constructs.
+/// Walk `crates/`, `bins/`, and `xtask/` enforcing tree, depth, naming, and source rules.
 pub fn check_tree_rules(root: &Path) -> Result<(), String> {
     for top in ["crates", "bins", "xtask"] {
         let dir = root.join(top);
@@ -133,6 +132,22 @@ fn walk_dir(dir: &Path, root: &Path) -> Result<(), String> {
     for entry in fs::read_dir(dir).map_err(|err| format!("read {}: {err}", dir.display()))? {
         entries.push(entry.map_err(|err| format!("entry {}: {err}", dir.display()))?);
     }
+    check_dir_limits(dir, &entries)?;
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if path.is_dir() {
+            check_banned_name(&path, &name_str)?;
+            walk_dir(&path, root)?;
+        } else {
+            check_file_rules(&path, &name_str, root)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_dir_limits(dir: &Path, entries: &[fs::DirEntry]) -> Result<(), String> {
     let is_src_or_tests = dir
         .components()
         .any(|c| c.as_os_str() == "src" || c.as_os_str() == "tests");
@@ -141,6 +156,14 @@ fn walk_dir(dir: &Path, root: &Path) -> Result<(), String> {
             "[MOD-04] `{}` has {} entries (> 12 cap); group cohesive submodules",
             dir.display(),
             entries.len()
+        ));
+    }
+    if let Some(depth) = src_nesting_depth(dir)
+        && depth > 3
+    {
+        return Err(format!(
+            "[MOD-03] `{}` has src nesting depth {depth} (> 3 max); flatten or split crate",
+            dir.display()
         ));
     }
     if dir.file_name().is_some_and(|n| n == "tests")
@@ -157,18 +180,20 @@ fn walk_dir(dir: &Path, root: &Path) -> Result<(), String> {
             ));
         }
     }
-    for entry in entries {
-        let path = entry.path();
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if path.is_dir() {
-            check_banned_name(&path, &name_str)?;
-            walk_dir(&path, root)?;
-        } else {
-            check_file_rules(&path, &name_str, root)?;
+    Ok(())
+}
+
+fn src_nesting_depth(dir: &Path) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut found_src = false;
+    for comp in dir.components() {
+        if found_src {
+            depth = depth.saturating_add(1);
+        } else if comp.as_os_str() == "src" {
+            found_src = true;
         }
     }
-    Ok(())
+    found_src.then_some(depth)
 }
 
 fn check_banned_name(path: &Path, name: &str) -> Result<(), String> {
@@ -218,16 +243,32 @@ fn check_file_rules(path: &Path, name: &str, root: &Path) -> Result<(), String> 
     check_rust_source(path, &content)
 }
 
-/// Inspect a single Rust file for SLOC ceilings and forbidden constructs (`[BUD-01]`, `[LINT-03]`).
+/// Inspect a single Rust file for SLOC ceilings, single public path, and forbidden constructs.
 pub fn check_rust_source(path: &Path, content: &str) -> Result<(), String> {
     let is_gate_file =
         path.ends_with("xtask/src/gate.rs") || path.ends_with("xtask/src/gate/tests.rs");
+    check_sloc_ceilings(path, content)?;
+    if is_gate_file {
+        return Ok(());
+    }
+    check_single_public_path(path, content)?;
+    check_forbidden_lines(path, content)?;
+    Ok(())
+}
+
+fn check_sloc_ceilings(path: &Path, content: &str) -> Result<(), String> {
     let sloc = count_executable_sloc(content);
-    let is_main = path.file_name().is_some_and(|n| n == "main.rs");
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let is_xtask = path.components().any(|c| c.as_os_str() == "xtask");
-    if is_main && !is_xtask && sloc > 50 {
+    if file_name == "main.rs" && !is_xtask && sloc > 50 {
         return Err(format!(
             "[BUD-01] `{}` has {sloc} executable SLOC (> 50 main.rs ceiling)",
+            path.display()
+        ));
+    }
+    if file_name == "lib.rs" && sloc > 100 {
+        return Err(format!(
+            "[MOD-02] `{}` has {sloc} executable SLOC (> 100 lib.rs root ceiling)",
             path.display()
         ));
     }
@@ -237,32 +278,116 @@ pub fn check_rust_source(path: &Path, content: &str) -> Result<(), String> {
             path.display()
         ));
     }
-    if is_gate_file {
-        return Ok(());
+    Ok(())
+}
+
+fn check_single_public_path(path: &Path, content: &str) -> Result<(), String> {
+    let mut pub_mods: Vec<&str> = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("pub mod ")
+            && let Some(mod_name) = rest.strip_suffix(';')
+        {
+            if mod_name == "prelude" {
+                return Err(format!(
+                    "[MOD-06] `{}` defines forbidden `pub mod prelude`",
+                    path.display()
+                ));
+            }
+            pub_mods.push(mod_name);
+        }
+        if trimmed.starts_with("pub use ") && trimmed.contains("::*") {
+            return Err(format!(
+                "[MOD-06] `{}` contains forbidden glob re-export `{trimmed}`",
+                path.display()
+            ));
+        }
     }
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("pub use ") {
+            for &m in &pub_mods {
+                if rest.starts_with(&format!("{m}::")) {
+                    return Err(format!(
+                        "[MOD-06] `{}` exposes `{m}` via both `pub mod {m}` and `pub use {m}::...`; use `pub(crate) mod {m}`",
+                        path.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_forbidden_lines(path: &Path, content: &str) -> Result<(), String> {
+    let path_str = path.to_string_lossy();
+    let is_core_or_engine =
+        path_str.contains("crates/core/") || path_str.contains("crates/engine-");
+    let is_bin = path_str.contains("bins/");
     for (idx, line) in content.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.starts_with("//") {
             continue;
         }
         let line_no = idx.saturating_add(1);
-        if trimmed.contains("#[deprecated") {
+        check_global_line_bans(path, trimmed, line_no)?;
+        if is_core_or_engine && (trimmed.contains("HashMap") || trimmed.contains("HashSet")) {
             return Err(format!(
-                "[EXT-02] {}:{line_no} `#[deprecated]` is forbidden; cut over cleanly",
+                "[SAFE-04] {}:{line_no} unordered HashMap/HashSet is forbidden in core/engines",
                 path.display()
             ));
         }
-        if trimmed.contains("let _ =") {
+        if is_core_or_engine
+            && (trimmed.contains("Arc<Mutex")
+                || trimmed.contains("Arc<RwLock")
+                || trimmed.contains("unbounded_channel"))
+        {
             return Err(format!(
-                "[ERR-03] {}:{line_no} silent `let _ =` discard is forbidden; handle explicitly",
+                "[MEM-04] {}:{line_no} Arc<Mutex>/unbounded_channel is forbidden in core/engines",
                 path.display()
             ));
         }
-        if trimmed.contains("Ordering::Relaxed") {
+        if !is_bin && trimmed.contains("std::env::var") {
             return Err(format!(
-                "[MEM-07] {}:{line_no} `Ordering::Relaxed` is forbidden in control paths",
+                "[MOD-07] {}:{line_no} `std::env::var` is forbidden outside `bins/*`",
                 path.display()
             ));
+        }
+    }
+    Ok(())
+}
+
+fn check_global_line_bans(path: &Path, trimmed: &str, line_no: usize) -> Result<(), String> {
+    let checks: &[(&str, &str, &str)] = &[
+        (
+            "#[deprecated",
+            "[EXT-02]",
+            "`#[deprecated]` is forbidden; cut over cleanly",
+        ),
+        (
+            "#[non_exhaustive]",
+            "[SAFE-09]",
+            "`#[non_exhaustive]` is forbidden on internal workspace enums",
+        ),
+        (
+            "let _ =",
+            "[ERR-03]",
+            "silent `let _ =` discard is forbidden; handle explicitly",
+        ),
+        (
+            "Ordering::Relaxed",
+            "[MEM-07]",
+            "`Ordering::Relaxed` is forbidden in control paths",
+        ),
+        (
+            "\"sh\", \"-c\"",
+            "[SEC-04]",
+            "shell interpolation `sh -c` is forbidden",
+        ),
+    ];
+    for &(needle, rule, reason) in checks {
+        if trimmed.contains(needle) {
+            return Err(format!("{rule} {}:{line_no} {reason}", path.display()));
         }
     }
     Ok(())
@@ -280,24 +405,11 @@ pub fn count_executable_sloc(content: &str) -> usize {
         .count()
 }
 
-/// Verify diamond sibling isolation and `L0`/`xtask` empty `[dependencies]` (`[ARCH-01]`, `[ARCH-04]`).
-pub fn check_dag_and_purity(root: &Path) -> Result<(), String> {
+/// Dynamically verify DAG sibling isolation, `L0`/`xtask` empty deps, and crate `description` metadata.
+pub fn check_dag_and_manifests(root: &Path) -> Result<(), String> {
     check_empty_deps(&root.join("crates/core/Cargo.toml"), "[ARCH-01]")?;
     check_empty_deps(&root.join("xtask/Cargo.toml"), "[ARCH-06]")?;
-    let engine_toml = fs::read_to_string(root.join("crates/engine-control/Cargo.toml"))
-        .map_err(|err| format!("[ARCH-04] read engine Cargo.toml: {err}"))?;
-    if engine_toml.contains("adapter-") {
-        return Err(String::from(
-            "[ARCH-04] L2b engine crate depends on L2a adapter crate; engines and adapters are strict siblings",
-        ));
-    }
-    let adapter_toml = fs::read_to_string(root.join("crates/adapter-memory/Cargo.toml"))
-        .map_err(|err| format!("[ARCH-04] read adapter Cargo.toml: {err}"))?;
-    if adapter_toml.contains("engine-") {
-        return Err(String::from(
-            "[ARCH-04] L2a adapter crate depends on L2b engine crate; adapters and engines are strict siblings",
-        ));
-    }
+    check_member_manifest(&root.join("xtask/Cargo.toml"))?;
     let core_lib = fs::read_to_string(root.join("crates/core/src/lib.rs"))
         .map_err(|err| format!("[ARCH-01] read core lib.rs: {err}"))?;
     if !core_lib.contains("#![cfg_attr(not(test), no_std)]") {
@@ -305,7 +417,72 @@ pub fn check_dag_and_purity(root: &Path) -> Result<(), String> {
             "[ARCH-01] L0 core must declare `#![cfg_attr(not(test), no_std)]`",
         ));
     }
+    check_crates_dir_manifests(&root.join("crates"))?;
+    check_bins_dir_manifests(&root.join("bins"))?;
     Ok(())
+}
+
+fn check_crates_dir_manifests(crates_dir: &Path) -> Result<(), String> {
+    for entry in fs::read_dir(crates_dir).map_err(|err| format!("read crates/: {err}"))? {
+        let entry = entry.map_err(|err| format!("crates/ entry: {err}"))?;
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let manifest = path.join("Cargo.toml");
+        let content = check_member_manifest(&manifest)?;
+        let dir_name = entry.file_name();
+        let name = dir_name.to_string_lossy();
+        if name.starts_with("engine-") && content.contains("adapter-") {
+            return Err(format!(
+                "[ARCH-04] `{}` depends on an adapter crate; engines and adapters are strict siblings",
+                manifest.display()
+            ));
+        }
+        if name.starts_with("adapter-") && content.contains("engine-") {
+            return Err(format!(
+                "[ARCH-04] `{}` depends on an engine crate; adapters and engines are strict siblings",
+                manifest.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_bins_dir_manifests(bins_dir: &Path) -> Result<(), String> {
+    if !bins_dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(bins_dir).map_err(|err| format!("read bins/: {err}"))? {
+        let entry = entry.map_err(|err| format!("bins/ entry: {err}"))?;
+        let path = entry.path();
+        if path.is_dir() {
+            let _content = check_member_manifest(&path.join("Cargo.toml"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Verify a member `Cargo.toml` defines `description = "..."` and `readme.workspace = true` (`[ARCH-08]`).
+pub fn check_member_manifest(manifest: &Path) -> Result<String, String> {
+    let content = fs::read_to_string(manifest)
+        .map_err(|err| format!("[ARCH-08] read {}: {err}", manifest.display()))?;
+    let has_desc = content
+        .lines()
+        .any(|l| l.trim().starts_with("description = \"") && l.trim().len() > 16);
+    if !has_desc {
+        return Err(format!(
+            "[ARCH-08] `{}` is missing a non-empty `description = \"...\"` in `[package]`",
+            manifest.display()
+        ));
+    }
+    if !content.contains("readme = false") {
+        return Err(format!(
+            "[ARCH-08] `{}` must set `readme = false` (subcrate README.md files are forbidden)",
+            manifest.display()
+        ));
+    }
+    Ok(content)
 }
 
 fn check_empty_deps(cargo_toml: &Path, rule_id: &str) -> Result<(), String> {

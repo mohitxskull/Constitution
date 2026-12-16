@@ -1,13 +1,13 @@
-//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.5.
+//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.6.
 
 mod gate;
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "1.5";
+pub const CONSTITUTION_VERSION: &str = "1.6";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
@@ -16,7 +16,10 @@ fn main() -> ExitCode {
         Some("arch-gate") => gate::run_all(&root),
         Some("quick") => run_quick(&root),
         Some("verify") => run_verify(&root),
-        _ => Err(String::from("usage: cargo xtask <arch-gate|quick|verify>")),
+        Some("ci") => run_ci(&root),
+        _ => Err(String::from(
+            "usage: cargo xtask <arch-gate|quick|verify|ci>",
+        )),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -42,19 +45,7 @@ fn workspace_root() -> PathBuf {
         .map_or(manifest_dir.clone(), PathBuf::from)
 }
 
-fn run_quick(root: &PathBuf) -> Result<(), String> {
-    run_cmd(root, "cargo", &["fmt", "--all", "--", "--check"])?;
-    gate::run_all(root)?;
-    run_cmd(
-        root,
-        "cargo",
-        &["clippy", "--all-targets", "--", "-D", "warnings"],
-    )?;
-    run_cmd(root, "cargo", &["test", "--workspace"])?;
-    Ok(())
-}
-
-fn run_verify(root: &PathBuf) -> Result<(), String> {
+fn run_quick(root: &Path) -> Result<(), String> {
     run_cmd(root, "cargo", &["fmt", "--all", "--", "--check"])?;
     gate::run_all(root)?;
     run_cmd(
@@ -62,6 +53,26 @@ fn run_verify(root: &PathBuf) -> Result<(), String> {
         "cargo",
         &[
             "clippy",
+            "--locked",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    run_cmd(root, "cargo", &["test", "--locked", "--workspace"])?;
+    Ok(())
+}
+
+fn run_verify(root: &Path) -> Result<(), String> {
+    run_cmd(root, "cargo", &["fmt", "--all", "--", "--check"])?;
+    gate::run_all(root)?;
+    run_cmd(
+        root,
+        "cargo",
+        &[
+            "clippy",
+            "--locked",
             "-p",
             "demo-ctl",
             "--all-targets",
@@ -75,6 +86,7 @@ fn run_verify(root: &PathBuf) -> Result<(), String> {
         "cargo",
         &[
             "clippy",
+            "--locked",
             "-p",
             "xtask",
             "--all-targets",
@@ -88,13 +100,18 @@ fn run_verify(root: &PathBuf) -> Result<(), String> {
         "cargo",
         &[
             "doc",
+            "--locked",
             "--workspace",
             "--no-deps",
             "--document-private-items",
         ],
     )?;
-    run_cmd(root, "cargo", &["test", "--workspace", "--doc"])?;
-    run_cmd(root, "cargo", &["nextest", "run", "--workspace"])?;
+    run_cmd(root, "cargo", &["test", "--locked", "--workspace", "--doc"])?;
+    run_cmd(
+        root,
+        "cargo",
+        &["nextest", "run", "--locked", "--workspace"],
+    )?;
     run_cmd(
         root,
         "cargo",
@@ -109,7 +126,17 @@ fn run_verify(root: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-fn run_cmd(root: &PathBuf, program: &str, args: &[&str]) -> Result<(), String> {
+fn run_ci(root: &Path) -> Result<(), String> {
+    run_verify(root)?;
+    run_cmd(
+        root,
+        "cargo",
+        &["build", "--locked", "--release", "-p", "demo-ctl"],
+    )?;
+    Ok(())
+}
+
+fn run_cmd(root: &Path, program: &str, args: &[&str]) -> Result<(), String> {
     let status = Command::new(program)
         .current_dir(root)
         .args(args)

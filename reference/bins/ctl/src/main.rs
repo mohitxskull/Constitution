@@ -2,6 +2,7 @@
 
 mod cli;
 mod config;
+mod error;
 mod output;
 mod run;
 
@@ -16,8 +17,11 @@ fn main() -> ExitCode {
         }
         Ok(cli::Invocation::Command(cmd)) => run::execute(&cmd),
         Err(err) => {
-            output::write_stderr_line(&err);
-            ExitCode::from(2)
+            output::write_stderr_line(&err.to_string());
+            match err.kind() {
+                error::ErrorKind::InvalidInput => ExitCode::from(2),
+                error::ErrorKind::Auth => ExitCode::from(3),
+            }
         }
     }
 }

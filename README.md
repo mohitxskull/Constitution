@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-**[CONSTITUTION.md](./CONSTITUTION.md)** (v1.5) is a single-file, high-assurance Rust architecture, safety, compile-speed, and code-quality law for mission-critical systems, backed by a compiling **[reference/](./reference/)** workspace proving every rule passes its own gate.
+**[CONSTITUTION.md](./CONSTITUTION.md)** (v1.6) is a single-file, high-assurance Rust architecture, safety, compile-speed, and code-quality law for mission-critical systems, backed by a compiling **[reference/](./reference/)** workspace proving every rule passes its own gate.
 
 ## 10-Second Adoption
 
