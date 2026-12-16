@@ -15,6 +15,9 @@ demo-ports.workspace = true
 
 [dev-dependencies]
 dhat.workspace = true
+# Why: Stateful property model oracle for engine safety invariants ([VER-04]); the root
+# manifest is owned elsewhere, so pin the locally cached version here.
+proptest = "1.12"
 
 [lints]
 workspace = true

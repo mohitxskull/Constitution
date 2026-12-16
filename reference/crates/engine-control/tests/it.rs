@@ -1,6 +1,11 @@
 //! [INV-ENG-01..04] Public engine traces for retries, revocation and effect ordering.
 #![cfg(test)]
 
+mod it {
+    #[cfg(not(miri))]
+    mod model;
+}
+
 #[cfg(not(miri))]
 use std::process::Command;
 
