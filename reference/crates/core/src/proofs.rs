@@ -33,12 +33,12 @@ fn millimeters_addition_stays_within_travel_bound() {
 /// `[INV-CORE-01]` An accepted nanosecond addition is exact and ordered.
 #[kani::proof]
 fn monotonic_addition_is_exact_when_accepted() {
-    let base: u64 = kani::any();
+    let origin: u64 = kani::any();
     let delta: u64 = kani::any();
-    let start = MonotonicNanos::new(base);
+    let start = MonotonicNanos::new(origin);
     if let Ok(end) = start.try_add_ns(delta) {
         assert!(end >= start);
-        assert_eq!(end.as_u64() - base, delta);
+        assert_eq!(end.as_u64() - origin, delta);
     }
 }
 

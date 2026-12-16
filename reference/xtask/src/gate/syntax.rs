@@ -206,6 +206,17 @@ impl Rules<'_> {
         }
     }
 
+    fn check_name(&mut self, ident: &syn::Ident) {
+        if let Some(token) = super::source::banned_token(&ident.to_string()) {
+            self.reject(
+                ident.span(),
+                "NAM-01",
+                &format!("identifier `{ident}` contains banned token `{token}`"),
+                "rename for exact domain invariant or physical role",
+            );
+        }
+    }
+
     fn attribute(&mut self, meta: &Meta) {
         let path = meta.path();
         if path.is_ident("deprecated") {
@@ -272,6 +283,46 @@ fn literal(expr: &Expr, expected: &str) -> bool {
 }
 
 impl<'ast> Visit<'ast> for Rules<'_> {
+    fn visit_item(&mut self, node: &'ast Item) {
+        match node {
+            Item::Mod(item) => self.check_name(&item.ident),
+            Item::Struct(item) => self.check_name(&item.ident),
+            Item::Enum(item) => self.check_name(&item.ident),
+            Item::Trait(item) => self.check_name(&item.ident),
+            Item::Fn(item) => self.check_name(&item.sig.ident),
+            Item::Static(item) => self.check_name(&item.ident),
+            Item::Const(item) => self.check_name(&item.ident),
+            Item::Type(item) => self.check_name(&item.ident),
+            _ => {}
+        }
+        visit::visit_item(self, node);
+    }
+
+    fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
+        match node {
+            syn::ImplItem::Fn(item) => self.check_name(&item.sig.ident),
+            syn::ImplItem::Const(item) => self.check_name(&item.ident),
+            syn::ImplItem::Type(item) => self.check_name(&item.ident),
+            _ => {}
+        }
+        visit::visit_impl_item(self, node);
+    }
+
+    fn visit_trait_item(&mut self, node: &'ast syn::TraitItem) {
+        match node {
+            syn::TraitItem::Fn(item) => self.check_name(&item.sig.ident),
+            syn::TraitItem::Const(item) => self.check_name(&item.ident),
+            syn::TraitItem::Type(item) => self.check_name(&item.ident),
+            _ => {}
+        }
+        visit::visit_trait_item(self, node);
+    }
+
+    fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
+        self.check_name(&node.ident);
+        visit::visit_pat_ident(self, node);
+    }
+
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         self.imported(&node.tree, &mut Vec::new());
         visit::visit_item_use(self, node);
@@ -466,7 +517,7 @@ impl<'ast> Visit<'ast> for Rules<'_> {
         if self.domain {
             let name = &part.ident;
             self.domain_name(name);
-            if name == "Arc" && shared_lock(part) {
+            if name == "Arc" && arc_lock(part) {
                 self.reject(
                     name.span(),
                     "MEM-04",
@@ -479,7 +530,7 @@ impl<'ast> Visit<'ast> for Rules<'_> {
     }
 }
 
-fn shared_lock(part: &syn::PathSegment) -> bool {
+fn arc_lock(part: &syn::PathSegment) -> bool {
     matches!(&part.arguments, syn::PathArguments::AngleBracketed(args)
         if matches!(args.args.first(), Some(syn::GenericArgument::Type(syn::Type::Path(inner)))
             if inner.path.segments.last().is_some_and(|seg| seg.ident == "Mutex" || seg.ident == "RwLock")))

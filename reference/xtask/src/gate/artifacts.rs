@@ -38,38 +38,43 @@ fn failure(path: &Path, err: &std::io::Error) -> Error {
 
 /// Every native artifact lives in a declared crate directory and is loaded by source.
 pub fn check_native_artifacts(root: &Path) -> Result<(), Error> {
-    let library_root = root.join("crates");
-    if !library_root.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(&library_root).map_err(|err| failure(&library_root, &err))? {
-        let crate_dir = entry.map_err(|err| failure(&library_root, &err))?.path();
-        if !crate_dir.is_dir() {
+    for top in ["crates", "bins"] {
+        let members = root.join(top);
+        if !members.exists() {
             continue;
         }
-        let mut found = Vec::new();
-        walk(&crate_dir, &crate_dir, &mut found)?;
-        let mut loaded = BTreeSet::new();
-        collect_loaded(&crate_dir.join("src"), &mut loaded)?;
-        for path in &found {
-            if !loaded.contains(path) {
-                return Err(violation(
-                    path,
-                    "artifact is not loaded by include_str!/include_bytes! in src/",
-                ));
+        for entry in fs::read_dir(&members).map_err(|err| failure(&members, &err))? {
+            let member = entry.map_err(|err| failure(&members, &err))?.path();
+            if member.is_dir() {
+                check_member(&member)?;
             }
         }
-        for path in &loaded {
-            if native(path) && !found.contains(path) {
-                return Err(violation(
-                    path,
-                    "include_str!/include_bytes! loads a native artifact outside a declared crate directory",
-                ));
-            }
-        }
-        verify_manifests(&found)?;
     }
     Ok(())
+}
+
+fn check_member(member: &Path) -> Result<(), Error> {
+    let mut found = Vec::new();
+    walk(member, member, &mut found)?;
+    let mut loaded = BTreeSet::new();
+    collect_loaded(&member.join("src"), &mut loaded)?;
+    for path in &found {
+        if !loaded.contains(path) {
+            return Err(violation(
+                path,
+                "artifact is not loaded by include_str!/include_bytes! in src/",
+            ));
+        }
+    }
+    for path in &loaded {
+        if native(path) && !found.contains(path) {
+            return Err(violation(
+                path,
+                "include_str!/include_bytes! loads a native artifact outside a declared crate directory",
+            ));
+        }
+    }
+    verify_manifests(&found)
 }
 
 fn verify_manifests(artifacts: &[PathBuf]) -> Result<(), Error> {

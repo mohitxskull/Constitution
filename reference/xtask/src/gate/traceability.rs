@@ -1,14 +1,15 @@
 //! Hazard and invariant traceability (`[DOC-03]`).
 //!
-//! Declarations come from inner `//!` docs. Citations come from the doc comments of
-//! `#[test]` and `#[kani::proof]` functions. Positive/fault classification stays review.
+//! Declarations come from inner `//!` docs in production source only. Citations come from
+//! the doc comments of `#[test]` and `#[kani::proof]` functions. Positive/fault
+//! classification stays review.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ItemFn, Lit, Meta};
+use syn::{Attribute, Expr, ItemFn, ItemMod, Lit, Meta};
 
 use crate::error::Error;
 
@@ -34,10 +35,18 @@ pub fn check(files: &[PathBuf]) -> Result<(), Error> {
         let mut collector = Collector {
             path,
             inventory: &mut inventory,
+            production: !is_test_source(path),
+            test_modules: 0,
         };
         collector.visit_file(&file);
     }
     validate(&inventory)
+}
+
+/// Test sources may cite IDs but never declare them: `tests/` trees and `tests.rs` files.
+fn is_test_source(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "tests.rs")
+        || path.components().any(|part| part.as_os_str() == "tests")
 }
 
 fn validate(inventory: &Inventory) -> Result<(), Error> {
@@ -77,6 +86,10 @@ fn error(path: &Path, detail: &str) -> Error {
 struct Collector<'a> {
     path: &'a Path,
     inventory: &'a mut Inventory,
+    /// Whether this file is production source allowed to declare IDs.
+    production: bool,
+    /// Nested `#[cfg(test)]` module depth; declarations inside are test-only.
+    test_modules: usize,
 }
 
 impl Collector<'_> {
@@ -88,7 +101,7 @@ impl Collector<'_> {
         for id in &ids {
             self.inventory.cited.insert((*id).to_owned());
         }
-        if !inner {
+        if !inner || !self.production || self.test_modules > 0 {
             return;
         }
         for id in &ids {
@@ -133,6 +146,23 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         }
         visit::visit_item_fn(self, node);
     }
+
+    fn visit_item_mod(&mut self, node: &'ast ItemMod) {
+        if !node.attrs.iter().any(cfg_test) {
+            visit::visit_item_mod(self, node);
+            return;
+        }
+        self.test_modules = self.test_modules.saturating_add(1);
+        visit::visit_item_mod(self, node);
+        self.test_modules = self.test_modules.saturating_sub(1);
+    }
+}
+
+fn cfg_test(attr: &Attribute) -> bool {
+    attr.path().is_ident("cfg")
+        && attr
+            .parse_args::<syn::Ident>()
+            .is_ok_and(|name| name == "test")
 }
 
 fn is_test_or_proof(attr: &Attribute) -> bool {

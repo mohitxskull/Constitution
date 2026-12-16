@@ -3,8 +3,8 @@
 
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|data: &[u8]| {
-    if let Ok(command_id) = demo_adapter_memory::decode_command_frame(data) {
+fuzz_target!(|frame_bytes: &[u8]| {
+    if let Ok(command_id) = demo_adapter_memory::decode_command_frame(frame_bytes) {
         let encoded = demo_adapter_memory::encode_command_frame(command_id);
         assert_eq!(
             demo_adapter_memory::decode_command_frame(&encoded),

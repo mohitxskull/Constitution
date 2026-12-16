@@ -10,7 +10,7 @@ use super::{
 
 #[test]
 fn needle_mod_rs_rejected() {
-    let dir = temp_dir("mod_rs");
+    let dir = scratch_dir("mod_rs");
     fs::create_dir_all(dir.join("crates/core/src/sub")).expect("create dirs");
     fs::write(dir.join("crates/core/src/sub/mod.rs"), "// bad\n").expect("write mod.rs");
     let err = source::check_tree_rules(&dir).expect_err("mod.rs must fail");
@@ -20,7 +20,7 @@ fn needle_mod_rs_rejected() {
 
 #[test]
 fn needle_root_src_tests_rs_rejected() {
-    let dir = temp_dir("src_tests_rs");
+    let dir = scratch_dir("src_tests_rs");
     fs::create_dir_all(dir.join("crates/core/src")).expect("create dirs");
     fs::write(dir.join("crates/core/src/tests.rs"), "// bad\n").expect("write tests.rs");
     let err = source::check_tree_rules(&dir).expect_err("src/tests.rs must fail");
@@ -30,7 +30,7 @@ fn needle_root_src_tests_rs_rejected() {
 
 #[test]
 fn needle_docs_folder_rejected() {
-    let dir = temp_dir("docs_dir");
+    let dir = scratch_dir("docs_dir");
     fs::create_dir_all(dir.join("docs")).expect("create docs");
     let err = check_closed_root(&dir).expect_err("docs/ must fail");
     assert_eq!(err.rule_id(), "ARCH-06");
@@ -39,7 +39,7 @@ fn needle_docs_folder_rejected() {
 
 #[test]
 fn needle_constitution_version_mismatch_rejected() {
-    let dir = temp_dir("const_ver");
+    let dir = scratch_dir("const_ver");
     fs::write(
         dir.join("CONSTITUTION.md"),
         "> **Status:** NORMATIVE · **Version:** 9.9 ·\n",
@@ -52,7 +52,7 @@ fn needle_constitution_version_mismatch_rejected() {
 
 #[test]
 fn needle_agents_pointer_bloat_rejected() {
-    let dir = temp_dir("agents_bloat");
+    let dir = scratch_dir("agents_bloat");
     fs::write(dir.join("AGENTS.md"), "1\n2\n3\n4\n5\n6\nCONSTITUTION.md\n").expect("write agents");
     let err = check_agents_pointer(&dir).expect_err("bloated AGENTS.md must fail");
     assert_eq!(err.rule_id(), "ARCH-08");
@@ -61,7 +61,7 @@ fn needle_agents_pointer_bloat_rejected() {
 
 #[test]
 fn needle_readme_over_50_lines_rejected() {
-    let dir = temp_dir("readme_budget");
+    let dir = scratch_dir("readme_budget");
     let big = "line\n".repeat(51);
     fs::write(dir.join("README.md"), big).expect("write README");
     let err = check_readme_budget(&dir).expect_err("51-line README must fail");
@@ -71,7 +71,7 @@ fn needle_readme_over_50_lines_rejected() {
 
 #[test]
 fn needle_untracked_fixture_file_rejected() {
-    let dir = temp_dir("untracked_fixture");
+    let dir = scratch_dir("untracked_fixture");
     fs::create_dir_all(dir.join("fixtures")).expect("create fixtures");
     fs::write(dir.join("fixtures/empty.bin"), []).expect("write vector");
     fs::write(dir.join("fixtures/MANIFEST.sha256"), EMPTY_VECTOR).expect("write manifest");
@@ -83,12 +83,43 @@ fn needle_untracked_fixture_file_rejected() {
 
 #[test]
 fn needle_weasel_word_filename_rejected() {
-    let dir = temp_dir("weasel_name");
+    let dir = scratch_dir("weasel_name");
     fs::create_dir_all(dir.join("crates/core/src")).expect("create dirs");
     fs::write(dir.join("crates/core/src/helper.rs"), "// bad\n").expect("write helper.rs");
     let err = source::check_tree_rules(&dir).expect_err("helper.rs must fail");
     assert_eq!(err.rule_id(), "NAM-01");
     fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn needle_banned_identifier_rejected() {
+    let path = Path::new("crates/core/src/a.rs");
+    for code in [
+        "struct CommandManager;",
+        "fn process_data() {}",
+        "fn f() { let tmp = 1; }",
+        "fn f(service: u8) {}",
+        "type CommandData = u8;",
+        "impl CommandIndex { fn handle_data(&self) {} }",
+    ] {
+        let err = source::check_rust_source(path, code).expect_err("banned identifier");
+        assert_eq!(err.rule_id(), "NAM-01", "{code}");
+    }
+}
+
+#[test]
+fn needle_domain_identifier_and_foreign_path_accepted() {
+    let path = Path::new("crates/core/src/a.rs");
+    for code in [
+        "struct CommandIndex;",
+        "fn f() { let active_leases = 1; }",
+        "fn f() { external_crate::data::Manager::new(); }",
+        "struct CanFrameCodec;",
+        "fn f() { let base64_payload = 1; }",
+        "impl CommandIndex { fn admit(&self) {} }",
+    ] {
+        source::check_rust_source(path, code).expect("domain identifiers");
+    }
 }
 
 #[test]
@@ -121,7 +152,7 @@ fn needle_silent_result_discards_and_non_exhaustive_rejected() {
 
 #[test]
 fn needle_missing_manifest_description_rejected() {
-    let dir = temp_dir("missing_desc");
+    let dir = scratch_dir("missing_desc");
     let manifest_path = dir.join("Cargo.toml");
     fs::write(
         &manifest_path,
@@ -143,7 +174,7 @@ fn write_manifest(directory: &Path) {
     fs::write(directory.join("MANIFEST.sha256"), output.stdout).expect("write manifest");
 }
 
-fn temp_dir(label: &str) -> std::path::PathBuf {
+fn scratch_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "constitution_gate_test_{label}_{}",
         std::process::id()
@@ -158,7 +189,7 @@ const EMPTY_VECTOR: &str =
 
 #[test]
 fn fixture_inventory_requires_exact_matching_regular_files() {
-    let root = temp_dir("inventory");
+    let root = scratch_dir("inventory");
     let fixtures = root.join("fixtures");
     let manifest = fixtures.join("MANIFEST.sha256");
     fs::create_dir(&fixtures).expect("fixtures");
@@ -184,7 +215,7 @@ fn fixture_inventory_requires_exact_matching_regular_files() {
 
 #[test]
 fn fixture_directory_missing_rejected() {
-    let root = temp_dir("missing_vectors");
+    let root = scratch_dir("missing_vectors");
     let error = check_fixtures_manifest(&root).expect_err("missing fixtures");
     assert_eq!(error.rule_id(), "MOD-07");
     fs::remove_dir_all(root).expect("cleanup");
@@ -193,7 +224,7 @@ fn fixture_directory_missing_rejected() {
 #[cfg(unix)]
 #[test]
 fn fixture_symlink_rejected_even_with_matching_digest() {
-    let root = temp_dir("linked_vector");
+    let root = scratch_dir("linked_vector");
     let fixtures = root.join("fixtures");
     fs::create_dir(&fixtures).expect("fixtures");
     fs::write(root.join("other.bin"), []).expect("outside vector");
@@ -234,7 +265,7 @@ fn fixture_line_requires_single_portable_filename_and_hex_digest() {
 
 #[test]
 fn manifest_target_specific_core_dependency_rejected() {
-    let root = temp_dir("target_dep");
+    let root = scratch_dir("target_dep");
     fs::create_dir_all(root.join("crates/core")).expect("core");
     fs::write(root.join("Cargo.toml"), "[workspace]").expect("workspace");
     fs::write(root.join("crates/core/Cargo.toml"), "[package]\nname = 'demo-core'\ndescription = 'core'\nreadme = false\n[target.'cfg(windows)'.dependencies.other]\nversion = '1'").expect("manifest");
@@ -248,7 +279,7 @@ const SAMPLE_PACKAGE: &str = "[package]\nname='sample'\ndescription='example'\nr
 
 #[test]
 fn manifest_inherited_alias_uses_actual_path() {
-    let root = temp_dir("inherited_alias").canonicalize().expect("root");
+    let root = scratch_dir("inherited_alias").canonicalize().expect("root");
     let member = root.join("crates/engine-sample");
     fs::create_dir_all(&member).expect("engine");
     fs::write(
@@ -272,7 +303,7 @@ fn manifest_inherited_alias_uses_actual_path() {
 
 #[test]
 fn manifest_comments_and_dev_edges_do_not_establish_production_use() {
-    let root = temp_dir("dev_only");
+    let root = scratch_dir("dev_only");
     fs::write(
         root.join("Cargo.toml"),
         format!("{SAMPLE_PACKAGE}# demo-core\n[dev-dependencies]\ndemo-core={{path='../core'}}"),
@@ -299,7 +330,7 @@ fn manifest_comments_and_dev_edges_do_not_establish_production_use() {
 
 #[test]
 fn manifest_layer_allowlists_reject_misleading_names() {
-    let root = temp_dir("false_identity").canonicalize().expect("root");
+    let root = scratch_dir("false_identity").canonicalize().expect("root");
     fs::create_dir_all(root.join("crates/engine-x")).expect("engine");
     for (member, dep, rule) in [
         ("crates/ports", "fake-core='1'", "ARCH-02"),
@@ -411,7 +442,7 @@ fn syntax_checks_renamed_imports() {
             "MEM-04",
         ),
         (
-            "type Shared = std::sync::Arc<std::sync::Mutex<u8>>;",
+            "type Contended = std::sync::Arc<std::sync::Mutex<u8>>;",
             "MEM-04",
         ),
     ] {
@@ -583,7 +614,7 @@ fn inline_test_budget_ends_at_its_own_closing_brace() {
 
 #[test]
 fn tokei_checks_coverage_and_nested_comment_classification() {
-    let root = temp_dir("tokei");
+    let root = scratch_dir("tokei");
     for name in ["bins", "crates", "xtask/src"] {
         fs::create_dir_all(root.join(name)).expect("create directory");
     }
@@ -607,7 +638,7 @@ fn tokei_checks_coverage_and_nested_comment_classification() {
 
 #[test]
 fn needle_dangling_constitution_reference_rejected() {
-    let dir = temp_dir("constitution_refs");
+    let dir = scratch_dir("constitution_refs");
     fs::write(
         dir.join("CONSTITUTION.md"),
         "> **Version:** 1.9\n\n**[ABC-01]** rule\n\nSee [ABC-02] and §1.1.\n\n## 1. Scope\n",
@@ -626,7 +657,7 @@ fn needle_dangling_constitution_reference_rejected() {
 
 #[test]
 fn needle_untraced_invariant_or_hazard_rejected() {
-    let dir = temp_dir("traceability");
+    let dir = scratch_dir("traceability");
     let member = dir.join("crates/demo/src");
     fs::create_dir_all(&member).expect("src");
     let path = member.join("lib.rs");
@@ -649,6 +680,53 @@ fn needle_untraced_invariant_or_hazard_rejected() {
 }
 
 #[test]
+fn needle_test_sources_do_not_declare_invariants() {
+    let dir = scratch_dir("traceability_test_source");
+    let production = dir.join("crates/demo/src/state.rs");
+    fs::create_dir_all(production.parent().expect("src")).expect("src");
+    let header = "//! [INV-FAKE-01] test-only.\n\n/// [INV-FAKE-01]\n#[test]\nfn cites() {}\n";
+    for path in [
+        dir.join("crates/demo/tests/it.rs"),
+        dir.join("crates/demo/src/state/tests.rs"),
+    ] {
+        fs::create_dir_all(path.parent().expect("tests")).expect("test dirs");
+        fs::write(&path, header).expect("test source");
+        let err = super::traceability::check(std::slice::from_ref(&path))
+            .expect_err("test source cannot declare");
+        assert_eq!(err.rule_id(), "DOC-03");
+    }
+    fs::write(
+        &production,
+        "//! [INV-DEMO-01] production.\n\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {}\n",
+    )
+    .expect("production");
+    fs::write(
+        dir.join("crates/demo/tests/it.rs"),
+        "/// [INV-DEMO-01]\n#[test]\nfn cites() {}\n",
+    )
+    .expect("test source");
+    super::traceability::check(&[production, dir.join("crates/demo/tests/it.rs")])
+        .expect("production declaration with test citation");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn needle_cfg_test_module_does_not_declare_invariants() {
+    let dir = scratch_dir("traceability_cfg_test");
+    fs::create_dir_all(dir.join("crates/demo/src")).expect("src");
+    let path = dir.join("crates/demo/src/state.rs");
+    let fake = "#[cfg(test)]\nmod tests {\n    //! [INV-FAKE-02] test-only.\n\n    /// [INV-FAKE-02]\n    #[test]\n    fn fake() {}\n}\n";
+    fs::write(&path, fake).expect("source");
+    let err = super::traceability::check(std::slice::from_ref(&path))
+        .expect_err("cfg(test) cannot declare");
+    assert_eq!(err.rule_id(), "DOC-03");
+    let after = "#[cfg(test)]\nmod tests {\n    /// [INV-AFTER-01]\n    #[test]\n    fn cites() {}\n}\n\nmod production {\n    //! [INV-AFTER-01] declared after the test module.\n}\n";
+    fs::write(&path, after).expect("source");
+    super::traceability::check(std::slice::from_ref(&path)).expect("context leaves the module");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
 fn needle_unlisted_compile_time_crate_rejected() {
     let mut found: std::collections::BTreeMap<&str, String> = super::compile_time::ALLOWLIST
         .iter()
@@ -665,7 +743,7 @@ fn needle_unlisted_compile_time_crate_rejected() {
 
 #[test]
 fn needle_duplicate_constitution_rule_and_broken_anchor_rejected() {
-    let dir = temp_dir("constitution_self_check");
+    let dir = scratch_dir("constitution_self_check");
     fs::write(
         dir.join("CONSTITUTION.md"),
         "**[ABC-01]** one\n\n**[ABC-01]** two\n",
@@ -691,7 +769,7 @@ fn needle_duplicate_constitution_rule_and_broken_anchor_rejected() {
 
 #[test]
 fn needle_unloaded_or_misplaced_native_artifact_rejected() {
-    let dir = temp_dir("native_artifact");
+    let dir = scratch_dir("native_artifact");
     let member = dir.join("crates/demo");
     fs::create_dir_all(member.join("src")).expect("src");
     fs::create_dir_all(member.join("migrations")).expect("migrations");
@@ -729,5 +807,24 @@ fn needle_unloaded_or_misplaced_native_artifact_rejected() {
     fs::write(member.join("resources/config.json"), "{}").expect("restore");
     fs::write(member.join("migrations/0002_config.json"), "{}").expect("wrong extension");
     assert!(artifacts::check_native_artifacts(&dir).is_err());
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn needle_binary_native_artifact_rejected() {
+    let dir = scratch_dir("binary_artifact");
+    let member = dir.join("bins/ctl");
+    fs::create_dir_all(member.join("src")).expect("src");
+    fs::write(
+        member.join("Cargo.toml"),
+        "[package]\nname = \"demo-ctl\"\n",
+    )
+    .expect("manifest");
+    fs::write(member.join("src/main.rs"), "fn main() {}\n").expect("main");
+    artifacts::check_native_artifacts(&dir).expect("clean binary tree");
+    fs::create_dir_all(member.join("sql")).expect("sql");
+    fs::write(member.join("sql/rogue.sql"), "SELECT 1;").expect("rogue");
+    let err = artifacts::check_native_artifacts(&dir).expect_err("binary artifact");
+    assert_eq!(err.rule_id(), "MOD-08");
     fs::remove_dir_all(dir).expect("cleanup");
 }

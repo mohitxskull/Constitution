@@ -5,8 +5,8 @@ use std::path::Path;
 
 use crate::error::Error;
 
-/// Forbidden weasel/OOP tokens in file/directory names (`[NAM-01]`).
-const BANNED_NAME_TOKENS: &[&str] = &[
+/// Forbidden weasel/OOP tokens in file, directory and identifier names (`[NAM-01]`).
+pub(super) const BANNED_NAME_TOKENS: &[&str] = &[
     "util",
     "utils",
     "helper",
@@ -140,16 +140,59 @@ fn src_nesting_depth(dir: &Path) -> Option<usize> {
 
 fn check_banned_name(path: &Path, name: &str) -> Result<(), Error> {
     let stem = name.strip_suffix(".rs").unwrap_or(name);
-    for token in stem.split(['-', '_']) {
-        if BANNED_NAME_TOKENS.contains(&token) {
-            return Err(Error::gate(
-                "NAM-01",
-                format!("`{}` contains banned token `{token}`", path.display()),
-                "rename for exact domain invariant or physical role",
-            ));
-        }
+    if let Some(token) = banned_token(stem) {
+        return Err(Error::gate(
+            "NAM-01",
+            format!("`{}` contains banned token `{token}`", path.display()),
+            "rename for exact domain invariant or physical role",
+        ));
     }
     Ok(())
+}
+
+/// True when `current` starts a new camel-case word after `previous`.
+fn is_word_boundary(previous: char, current: char, next_is_lower: bool) -> bool {
+    current.is_uppercase()
+        && (previous.is_lowercase()
+            || previous.is_ascii_digit()
+            || (previous.is_uppercase() && next_is_lower))
+}
+
+/// Split `name` into lowercase words at `_`/`-` and camel-case boundaries.
+pub(super) fn name_words(name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for part in name.split(['_', '-']) {
+        let letters: Vec<char> = part.chars().collect();
+        let mut word = String::new();
+        let mut previous: Option<char> = None;
+        for (index, current) in letters.iter().copied().enumerate() {
+            let next_is_lower = letters
+                .get(index.saturating_add(1))
+                .is_some_and(|next| next.is_lowercase());
+            if let Some(before) = previous
+                && is_word_boundary(before, current, next_is_lower)
+            {
+                words.push(word.to_lowercase());
+                word = String::new();
+            }
+            word.push(current);
+            previous = Some(current);
+        }
+        if !word.is_empty() {
+            words.push(word.to_lowercase());
+        }
+    }
+    words
+}
+
+/// First banned weasel token inside `name`, if any (`[NAM-01]`).
+pub(super) fn banned_token(name: &str) -> Option<&'static str> {
+    name_words(name).into_iter().find_map(|word| {
+        BANNED_NAME_TOKENS
+            .iter()
+            .copied()
+            .find(|banned| *banned == word)
+    })
 }
 
 fn check_file_rules(path: &Path, name: &str, root: &Path) -> Result<(), Error> {

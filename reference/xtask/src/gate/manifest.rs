@@ -70,7 +70,7 @@ pub(super) fn check_edges(
             .flatten()
         {
             let inherited = spec.get("workspace").and_then(Value::as_bool) == Some(true);
-            let (base, declaration) = if inherited {
+            let (anchor, declaration) = if inherited {
                 let dep = workspace
                     .get("workspace")
                     .and_then(|item| item.get("dependencies"))
@@ -85,7 +85,7 @@ pub(super) fn check_edges(
             let path = declaration
                 .get("path")
                 .and_then(Value::as_str)
-                .map(|relative| directory(&base.join(relative)))
+                .map(|relative| directory(&anchor.join(relative)))
                 .transpose()?;
             let package = declaration
                 .get("package")
