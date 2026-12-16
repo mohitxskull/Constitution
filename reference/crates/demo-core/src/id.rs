@@ -1,0 +1,45 @@
+//! Strongly typed domain identifiers and cryptographic digests.
+
+use crate::error::{Error, ErrorKind};
+
+/// Non-zero idempotent command identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CommandId(u64);
+
+/// Fixed 32-byte domain-separated SHA-256 digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Digest([u8; 32]);
+
+impl CommandId {
+    /// Parse a non-zero command identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::BoundExceeded`] if `raw` is zero.
+    pub const fn try_new(raw: u64) -> Result<Self, Error> {
+        if raw == 0 {
+            return Err(Error::new(ErrorKind::BoundExceeded, 0));
+        }
+        Ok(Self(raw))
+    }
+
+    /// Return the underlying fixed-width identifier.
+    #[must_use]
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+}
+
+impl Digest {
+    /// Construct a digest from 32 canonical bytes.
+    #[must_use]
+    pub const fn new(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    /// Borrow the underlying 32-byte slice.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}

@@ -1,0 +1,26 @@
+[graph]
+all-features = false
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+]
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "openssl", reason = "Use rustls per CONSTITUTION.md [DEP-03]" },
+    { crate = "native-tls", reason = "Use rustls per CONSTITUTION.md [DEP-03]" },
+    { crate = "serde_yaml", reason = "Unmaintained per CONSTITUTION.md [DEP-03]" },
+    { crate = "lazy_static", reason = "Use std::sync::LazyLock per CONSTITUTION.md [DEP-03]" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
