@@ -1,33 +1,40 @@
-//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.7.
+//! Zero-dependency (`std`-only) workspace gate runner enforcing `CONSTITUTION.md` v1.8.
 
+mod error;
 mod gate;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use crate::error::{Error, ErrorKind};
+
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "1.7";
+pub const CONSTITUTION_VERSION: &str = "1.8";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
     let root = workspace_root();
     let result = match task.as_deref() {
-        Some("arch-gate") => gate::run_all(&root),
+        Some("arch-gate") => gate::run_all(&root, CONSTITUTION_VERSION),
         Some("quick") => run_quick(&root),
         Some("verify") => run_verify(&root),
         Some("ci") => run_ci(&root),
-        _ => Err(String::from(
-            "usage: cargo xtask <arch-gate|quick|verify|ci>",
+        _ => Err(Error::new(
+            ErrorKind::Usage,
+            "DX-01",
+            "unknown or missing xtask subcommand",
+            "run `cargo xtask <arch-gate|quick|verify|ci>`",
         )),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
-            let mut err = io::stderr().lock();
+        Err(err) => {
+            let mut stderr_handle = io::stderr().lock();
             if writeln!(
-                err,
-                "xtask failed (constitution v{CONSTITUTION_VERSION}): {msg}"
+                stderr_handle,
+                "xtask failed (constitution v{CONSTITUTION_VERSION}, {:?}): {err}",
+                err.kind()
             )
             .is_err()
             {
@@ -45,107 +52,123 @@ fn workspace_root() -> PathBuf {
         .map_or(manifest_dir.clone(), PathBuf::from)
 }
 
-fn run_quick(root: &Path) -> Result<(), String> {
-    run_cmd(root, "cargo", &["fmt", "--all", "--", "--check"])?;
-    gate::run_all(root)?;
-    run_cmd(
+fn run_quick(root: &Path) -> Result<(), Error> {
+    run_command(root, "cargo", &["fmt", "--all", "--", "--check"])?;
+    gate::run_all(root, CONSTITUTION_VERSION)?;
+    run_command(
         root,
         "cargo",
         &[
             "clippy",
             "--locked",
+            "--offline",
+            "--workspace",
             "--all-targets",
             "--",
             "-D",
             "warnings",
         ],
     )?;
-    run_cmd(root, "cargo", &["test", "--locked", "--workspace"])?;
+    run_command(
+        root,
+        "cargo",
+        &["test", "--locked", "--offline", "--workspace"],
+    )?;
     Ok(())
 }
 
-fn run_verify(root: &Path) -> Result<(), String> {
-    run_cmd(root, "cargo", &["fmt", "--all", "--", "--check"])?;
-    gate::run_all(root)?;
-    run_cmd(
+fn run_verify(root: &Path) -> Result<(), Error> {
+    run_command(root, "cargo", &["fmt", "--all", "--", "--check"])?;
+    gate::run_all(root, CONSTITUTION_VERSION)?;
+    run_command(
         root,
         "cargo",
         &[
             "clippy",
             "--locked",
-            "-p",
-            "demo-ctl",
+            "--offline",
+            "--workspace",
             "--all-targets",
             "--",
             "-D",
             "warnings",
         ],
     )?;
-    run_cmd(
-        root,
-        "cargo",
-        &[
-            "clippy",
-            "--locked",
-            "-p",
-            "xtask",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )?;
-    run_cmd(
+    run_command(
         root,
         "cargo",
         &[
             "doc",
             "--locked",
+            "--offline",
             "--workspace",
             "--no-deps",
             "--document-private-items",
         ],
     )?;
-    run_cmd(root, "cargo", &["test", "--locked", "--workspace", "--doc"])?;
-    run_cmd(
+    run_command(
         root,
         "cargo",
-        &["nextest", "run", "--locked", "--workspace"],
+        &["test", "--locked", "--offline", "--workspace", "--doc"],
     )?;
-    run_cmd(
+    run_command(
+        root,
+        "cargo",
+        &["nextest", "run", "--locked", "--offline", "--workspace"],
+    )?;
+    run_command(
         root,
         "cargo",
         &["deny", "--offline", "--exclude-dev", "check", "bans"],
     )?;
-    run_cmd(
+    run_command(
         root,
         "cargo",
         &["deny", "--offline", "check", "licenses", "sources"],
     )?;
-    run_cmd(root, "cargo-machete", &["."])?;
+    run_command(root, "cargo-machete", &["."])?;
     Ok(())
 }
 
-fn run_ci(root: &Path) -> Result<(), String> {
+fn run_ci(root: &Path) -> Result<(), Error> {
     run_verify(root)?;
-    run_cmd(
+    run_command(
         root,
         "cargo",
-        &["build", "--locked", "--release", "-p", "demo-ctl"],
+        &[
+            "build",
+            "--locked",
+            "--offline",
+            "--release",
+            "-p",
+            "demo-ctl",
+        ],
     )?;
     Ok(())
 }
 
-fn run_cmd(root: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+fn run_command(root: &Path, program: &str, args: &[&str]) -> Result<(), Error> {
     let status = Command::new(program)
         .current_dir(root)
         .args(args)
         .status()
-        .map_err(|err| format!("failed to spawn `{program}`: {err}"))?;
+        .map_err(|err| {
+            Error::new(
+                ErrorKind::CommandFailed,
+                "LINT-04",
+                format!("failed to spawn `{program}`: {err}"),
+                format!("ensure `{program}` is installed in the provisioned toolchain"),
+            )
+        })?;
     if !status.success() {
-        return Err(format!(
-            "command `{program} {}` exited with {status}",
-            args.join(" ")
+        return Err(Error::new(
+            ErrorKind::CommandFailed,
+            "LINT-04",
+            format!(
+                "command `{program} {}` exited with {status}",
+                args.join(" ")
+            ),
+            "inspect command diagnostics above and fix before committing",
         ));
     }
     Ok(())

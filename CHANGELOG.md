@@ -2,6 +2,11 @@
 
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
+## v1.8
+- **Constitution hardening:** upgraded `[LINT-01]` `clippy.toml` with compiler-enforced `disallowed-types` (`HashMap`, `HashSet`) and `disallowed-methods` (`SystemTime::now`, `Instant::now`, `thread::sleep`, `process::exit`, `env::var`); clarified `[SEC-03]` so `L0` holds opaque key handles (`HsmKeyId`) while volatile-zeroizing secret wrappers (`zeroize`) live in `L2a`/`L3` (eliminating LLVM DSE hazards); standardized `completions generate <shell>` under `<bin> <noun> <verb>` in `[CLI-01]`; fixed remaining prefixed `bins/<project>-*` path leftovers.
+- **Reference workspace fixes:** replaced dead-store-eliminated `SecretKey` in `L0` with `HsmKeyId` (`L0`) + `zeroize`-backed `SecretKey` (`L2a`); removed wildcard `_ =>` from `L0` `transition()`; enforced `0600` Unix permission checks on `--confirm-token-file`; added `"remediation"` and parse-error JSON formatting to `bins/ctl`; added `bins/ctl/build.rs` for full `--version` metadata (`[CLI-05]`) and `completions generate <shell>`; added `//! # Design Decisions` to library crates; purged remaining abbreviations (`cfg`, `msg`, `step_val`) and `.unwrap_or` on `TryFrom`.
+- **Complete `xtask` & `arch-gate`:** replaced `Result<_, String>` with typed `xtask/src/error.rs`; split `arch-gate` into `gate/{manifest,source,tests}.rs`; enforced `--locked --offline` and full `--workspace --all-targets` clippy in `verify`/`ci`; added detectors + live-needle self-tests for `CONSTITUTION_VERSION` drift, `AGENTS.md`, untracked `fixtures/`, `L1`/`L2b` dependency isolation, orphan libraries, layer skeletons, `.ok()`/`.unwrap_or_default()`, `#[expect(dead_code)]`, `core::ops` arithmetic traits, `src/tests.rs`, and accurate prod/test/inline SLOC ceilings.
+
 ## v1.7
 - Codified vetted CLI parsing in `[CLI-01]` (`clap` builder API with `default-features = false`, zero proc-macros, in `L3 bins/*` over hand-rolled `std::env::args()` loops).
 - Migrated `reference/bins/ctl` to `clap` builder API, proving `reference/Cargo.lock`, `deny.toml` (`multiple-versions = "deny"`, licenses, sources), and `cargo-machete` against real external crates.io dependencies.

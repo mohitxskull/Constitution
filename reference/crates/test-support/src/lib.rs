@@ -3,9 +3,14 @@
 //! # Invariants
 //!
 //! - `[INV-DST-01]`: Identical seeds produce bit-identical outbound command sequences across runs.
+//!
+//! # Design Decisions
+//!
+//! - Uses a deterministic xorshift64 generator seeded explicitly by callers so any failure prints
+//!   a single reproducible seed without ambient OS entropy.
 
 use demo_core::{CommandId, Digest, Millimeters, MonotonicNanos};
-use demo_engine_control::{Engine, EngineConfig, Error};
+use demo_engine_control::{Engine, EngineConfig, Error, ErrorKind};
 use demo_ports::{InboundEvent, OutboundCommand, Outbox};
 
 /// Run a single-threaded seeded deterministic simulation and return all emitted outbound commands.
@@ -22,7 +27,8 @@ pub fn run_seeded_simulation(seed: u64, steps: u32) -> Result<Vec<OutboundComman
     let mut engine = Engine::new(config);
     engine.arm_nominal();
     let mut outbox = Outbox::with_capacity_exact(64);
-    let mut journal = Vec::with_capacity(usize::try_from(steps).unwrap_or(64));
+    let capacity = usize::try_from(steps).map_err(|_| Error::new(ErrorKind::OutboxFull, 0))?;
+    let mut journal = Vec::with_capacity(capacity);
     let mut rng = seed.max(1);
 
     for step_index in 1..=steps {
@@ -30,18 +36,22 @@ pub fn run_seeded_simulation(seed: u64, steps: u32) -> Result<Vec<OutboundComman
         rng ^= rng >> 7;
         rng ^= rng << 17;
         let now = MonotonicNanos::new(u64::from(step_index).saturating_mul(1_000));
-        let cmd_id = CommandId::try_new(u64::from(step_index))?;
-        let step_val = u32::try_from(rng % 200).unwrap_or(1).max(1);
-        let step_mm = Millimeters::try_new(step_val)?;
+        let command_id = CommandId::try_new(u64::from(step_index))?;
+        let step_millimeters = u32::try_from(rng % 200)
+            .map_err(|_| Error::new(ErrorKind::OutboxFull, 0))?
+            .max(1);
+        let step_mm = Millimeters::try_new(step_millimeters)?;
+        let digest_byte =
+            u8::try_from(rng & 0xFF).map_err(|_| Error::new(ErrorKind::OutboxFull, 0))?;
         let submit = InboundEvent::SubmitActuation {
-            command_id: cmd_id,
+            command_id,
             step_mm,
-            command_hash: Digest::new([u8::try_from(rng & 0xFF).unwrap_or(0); 32]),
+            command_hash: Digest::new([digest_byte; 32]),
         };
         engine.step(now, submit, &mut outbox)?;
         assert!(
             outbox.as_slice().contains(&OutboundCommand::PersistIntent {
-                command_id: cmd_id,
+                command_id,
                 step_mm
             }),
             "[INV-ENG-01] persist intent must precede transmission"
@@ -51,7 +61,7 @@ pub fn run_seeded_simulation(seed: u64, steps: u32) -> Result<Vec<OutboundComman
 
         engine.step(
             now,
-            InboundEvent::IntentPersisted { command_id: cmd_id },
+            InboundEvent::IntentPersisted { command_id },
             &mut outbox,
         )?;
         journal.extend_from_slice(outbox.as_slice());

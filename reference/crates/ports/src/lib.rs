@@ -8,6 +8,12 @@
 //!
 //! All external adapter outcomes classify exhaustively into [`PortErrorKind`] without collapsing
 //! unknown responses into success or rejection.
+//!
+//! # Design Decisions
+//!
+//! - Boundary traits remain synchronous and proc-macro-free so `L2b` engines compile once without
+//!   monomorphization or async runtime coupling. Rejected alternative: generic `Engine<S, B, C>`
+//!   with async traits, which explodes LLVM compile times and prevents pure DST.
 
 pub(crate) mod bus;
 pub(crate) mod crypto;

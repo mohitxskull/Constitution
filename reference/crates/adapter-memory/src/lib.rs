@@ -1,4 +1,8 @@
-//! Reference in-memory persistence, wire framing, and actuation bus adapter (`L2a`).
+//! Reference in-memory persistence, wire framing, volatile secrets, and actuation bus adapter (`L2a`).
+//!
+//! # Invariants
+//!
+//! - `[INV-ADAPT-01]`: [`SecretKey`] wipes key material via volatile `zeroize` on drop and redacts `Debug`.
 //!
 //! # Threat Model
 //!
@@ -9,11 +13,17 @@
 //! # Resource Budget
 //!
 //! Bounded frame buffers (`<= 64` bytes per command frame) and pre-sized driver tables.
+//!
+//! # Design Decisions
+//!
+//! - Volatile secret zeroization lives in `L2a` via the vetted `zeroize` crate (`default-features = false`)
+//!   rather than a hand-rolled `Drop` loop in `L0`, preventing LLVM dead-store elimination in release builds.
 
 pub(crate) mod codec;
 pub(crate) mod config;
 pub(crate) mod driver;
 pub(crate) mod error;
+pub(crate) mod secret;
 
 #[doc(inline)]
 pub use codec::{
@@ -26,3 +36,5 @@ pub use config::AdapterConfig;
 pub use driver::MemoryDriver;
 #[doc(inline)]
 pub use error::{Error, ErrorKind};
+#[doc(inline)]
+pub use secret::SecretKey;

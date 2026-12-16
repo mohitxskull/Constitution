@@ -4,6 +4,18 @@ use clap::{Arg, ArgAction, Command, error::ErrorKind as ClapErrorKind};
 
 use crate::error::{Error, ErrorKind};
 
+/// Full version banner including `SemVer`, Git SHA, target triple, and `rustc` (`[CLI-05]`).
+const FULL_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    " (",
+    env!("BUILD_GIT_SHA"),
+    " ",
+    env!("BUILD_TARGET"),
+    " ",
+    env!("BUILD_RUSTC_VERSION"),
+    ")"
+);
+
 /// Output encoding format for `stdout`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -11,6 +23,15 @@ pub enum OutputFormat {
     Text,
     /// Versioned machine-parseable JSON envelope.
     Json,
+}
+
+/// Supported shell completion targets for `completions generate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellTarget {
+    /// GNU Bash completion script.
+    Bash,
+    /// Zsh completion script.
+    Zsh,
 }
 
 /// Parsed operator command.
@@ -29,17 +50,34 @@ pub struct ParsedCommand {
 /// Top-level CLI invocation result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invocation {
-    /// Zero-I/O help or version output rendered by `clap`.
+    /// Zero-I/O help, version, or shell completion output.
     Info(String),
     /// Executable operator command.
     Command(ParsedCommand),
+}
+
+/// Detect whether raw CLI arguments requested `--output json` before full parsing.
+#[must_use]
+pub fn requested_output_format(args: &[String]) -> OutputFormat {
+    for window in args.windows(2) {
+        if let [flag, value] = window
+            && flag == "--output"
+            && value == "json"
+        {
+            return OutputFormat::Json;
+        }
+    }
+    if args.iter().any(|arg| arg == "--output=json") {
+        return OutputFormat::Json;
+    }
+    OutputFormat::Text
 }
 
 /// Construct the canonical `clap` command tree (`<bin> <noun> <verb> [flags]`).
 #[must_use]
 pub fn build_command() -> Command {
     Command::new("demo-ctl")
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(FULL_VERSION)
         .about("Critical-systems operator CLI")
         .after_help(
             "RECOVERY:\n  On exit code 5 (interlock halt), inspect durable journal and run \
@@ -48,6 +86,7 @@ pub fn build_command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(build_actuator_subcommand())
+        .subcommand(build_completions_subcommand())
 }
 
 fn build_actuator_subcommand() -> Command {
@@ -89,22 +128,41 @@ fn build_actuator_subcommand() -> Command {
         )
 }
 
+fn build_completions_subcommand() -> Command {
+    Command::new("completions")
+        .about("Shell completion script operations")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            Command::new("generate")
+                .about("Print a shell completion snippet with zero disk or network I/O")
+                .arg(
+                    Arg::new("shell")
+                        .value_name("SHELL")
+                        .required(true)
+                        .value_parser(["bash", "zsh"])
+                        .help("Target shell (bash|zsh)"),
+                ),
+        )
+}
+
 /// Parse `<bin> <noun> <verb> [flags]` arguments strictly without external I/O.
 ///
 /// # Errors
 ///
 /// Returns a typed [`Error`] on invalid arguments or forbidden flags.
 pub fn parse(args: &[String]) -> Result<Invocation, Error> {
-    if args.iter().any(|a| a == "--force") {
+    if args.iter().any(|arg| arg == "--force") {
         return Err(Error::new(
             ErrorKind::InvalidInput,
             "CLI-04",
-            "`--force` is forbidden: safety interlocks cannot be bypassed; use `--dry-run` and `--confirm-token-file <path>`",
+            "`--force` is forbidden: safety interlocks cannot be bypassed",
+            "use `--dry-run` and `--confirm-token-file <0600-path>` instead",
         ));
     }
     let full_args = std::iter::once(String::from("demo-ctl")).chain(args.iter().cloned());
     let matches = match build_command().try_get_matches_from(full_args) {
-        Ok(m) => m,
+        Ok(matched) => matched,
         Err(err) => {
             if matches!(
                 err.kind(),
@@ -116,26 +174,39 @@ pub fn parse(args: &[String]) -> Result<Invocation, Error> {
                 ErrorKind::InvalidInput,
                 "CLI-01",
                 err.to_string(),
+                "run `demo-ctl --help` for valid `<noun> <verb> [flags]` usage",
             ));
         }
     };
-    let Some(("actuator", actuator_matches)) = matches.subcommand() else {
-        return Err(Error::new(
+    match matches.subcommand() {
+        Some(("actuator", actuator_matches)) => parse_actuator(actuator_matches),
+        Some(("completions", completions_matches)) => parse_completions(completions_matches),
+        _ => Err(Error::new(
             ErrorKind::InvalidInput,
             "CLI-01",
-            "expected `actuator` noun; run `demo-ctl --help`",
-        ));
-    };
+            "unknown noun subcommand",
+            "run `demo-ctl --help`",
+        )),
+    }
+}
+
+fn parse_actuator(actuator_matches: &clap::ArgMatches) -> Result<Invocation, Error> {
     let Some(("step", step_matches)) = actuator_matches.subcommand() else {
         return Err(Error::new(
             ErrorKind::InvalidInput,
             "CLI-01",
-            "expected `step` verb; run `demo-ctl actuator --help`",
+            "expected `step` verb under `actuator`",
+            "run `demo-ctl actuator --help`",
         ));
     };
-    let step_mm = *step_matches
-        .get_one::<u32>("step-mm")
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "CLI-03", "missing `--step-mm`"))?;
+    let step_mm = *step_matches.get_one::<u32>("step-mm").ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-03",
+            "missing `--step-mm`",
+            "supply `--step-mm <MILLIMETERS>`",
+        )
+    })?;
     let dry_run = step_matches.get_flag("dry-run");
     let output = match step_matches.get_one::<String>("output").map(String::as_str) {
         Some("json") => OutputFormat::Json,
@@ -150,4 +221,42 @@ pub fn parse(args: &[String]) -> Result<Invocation, Error> {
         output,
         confirm_token_file,
     }))
+}
+
+fn parse_completions(completions_matches: &clap::ArgMatches) -> Result<Invocation, Error> {
+    let Some(("generate", generate_matches)) = completions_matches.subcommand() else {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-01",
+            "expected `generate` verb under `completions`",
+            "run `demo-ctl completions --help`",
+        ));
+    };
+    let shell = match generate_matches
+        .get_one::<String>("shell")
+        .map(String::as_str)
+    {
+        Some("bash") => ShellTarget::Bash,
+        Some("zsh") => ShellTarget::Zsh,
+        _ => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "CLI-05",
+                "unsupported shell target",
+                "pass `bash` or `zsh`",
+            ));
+        }
+    };
+    Ok(Invocation::Info(render_completion_script(shell)))
+}
+
+fn render_completion_script(shell: ShellTarget) -> String {
+    match shell {
+        ShellTarget::Bash => String::from(
+            "_demo_ctl() { COMPREPLY=( $(compgen -W \"actuator completions\" -- \"${COMP_WORDS[COMP_CWORD]}\") ); }\ncomplete -F _demo_ctl demo-ctl",
+        ),
+        ShellTarget::Zsh => {
+            String::from("#compdef demo-ctl\n_arguments '1:noun:(actuator completions)'")
+        }
+    }
 }

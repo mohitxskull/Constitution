@@ -10,14 +10,25 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let requested_output = cli::requested_output_format(&args);
     match cli::parse(&args) {
         Ok(cli::Invocation::Info(text)) => {
             output::write_stdout_line(text.trim_end());
             ExitCode::SUCCESS
         }
-        Ok(cli::Invocation::Command(cmd)) => run::execute(&cmd),
+        Ok(cli::Invocation::Command(command)) => run::execute(&command),
         Err(err) => {
-            output::write_stderr_line(&err.to_string());
+            let kind_label = match err.kind() {
+                error::ErrorKind::InvalidInput => "InvalidInput",
+                error::ErrorKind::Auth => "Auth",
+            };
+            output::emit_error(
+                requested_output,
+                err.code(),
+                kind_label,
+                err.message(),
+                err.remediation(),
+            );
             match err.kind() {
                 error::ErrorKind::InvalidInput => ExitCode::from(2),
                 error::ErrorKind::Auth => ExitCode::from(3),

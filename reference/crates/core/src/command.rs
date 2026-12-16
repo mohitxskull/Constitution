@@ -1,4 +1,4 @@
-//! Command lifecycle state machine, linear capability permit, and redacted secret wrapper.
+//! Command lifecycle state machine and linear capability permit.
 //!
 //! # Single-Writer Table
 //!
@@ -18,8 +18,6 @@
 //! | [`LifecycleState::Dispatched`] | [`LifecycleEvent::Confirmed`] | matching id | none | [`LifecycleState::Completed`] |
 //! | [`LifecycleState::Ambiguous`] | [`LifecycleEvent::Confirmed`] | authoritative fact | none | [`LifecycleState::Completed`] |
 
-use core::fmt;
-
 use crate::error::{Error, ErrorKind};
 use crate::id::{CommandId, Digest};
 use crate::time::MonotonicNanos;
@@ -30,11 +28,6 @@ use crate::unit::Millimeters;
 #[must_use = "unused capability permit drops authority without executing"]
 pub struct ActuationPermit {
     command_hash: Digest,
-}
-
-/// Zeroizing secret wrapper with constant-string redacted `Debug` (`[INV-CORE-03]`).
-pub struct SecretKey {
-    bytes: [u8; 32],
 }
 
 /// Closed lifecycle state for a critical actuation command.
@@ -99,35 +92,7 @@ impl ActuationPermit {
     }
 }
 
-impl SecretKey {
-    /// Wrap 32 bytes of raw key material.
-    #[must_use]
-    pub const fn new(bytes: [u8; 32]) -> Self {
-        Self { bytes }
-    }
-
-    /// Borrow key bytes strictly inside cryptographic verification boundaries.
-    #[must_use]
-    pub const fn expose_bytes(&self) -> &[u8; 32] {
-        &self.bytes
-    }
-}
-
-impl fmt::Debug for SecretKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SecretKey([REDACTED])")
-    }
-}
-
-impl Drop for SecretKey {
-    fn drop(&mut self) {
-        for byte in &mut self.bytes {
-            *byte = 0;
-        }
-    }
-}
-
-/// Pure deterministic state transition (`[INV-CORE-04]`).
+/// Pure deterministic state transition (`[INV-CORE-04]`) with exhaustive closed-enum matching.
 ///
 /// # Errors
 ///
@@ -158,23 +123,27 @@ pub const fn transition(
         (LifecycleState::Dispatched | LifecycleState::Ambiguous, LifecycleEvent::Confirmed) => {
             Ok((LifecycleState::Completed, None))
         }
-        _ => Err(Error::new(ErrorKind::IllegalTransition, 1)),
+        (
+            LifecycleState::Pending,
+            LifecycleEvent::TransportTimeout { .. } | LifecycleEvent::Confirmed,
+        )
+        | (
+            LifecycleState::Dispatched | LifecycleState::Ambiguous,
+            LifecycleEvent::PersistCommitted { .. },
+        )
+        | (LifecycleState::Ambiguous, LifecycleEvent::TransportTimeout { .. })
+        | (
+            LifecycleState::Completed,
+            LifecycleEvent::PersistCommitted { .. }
+            | LifecycleEvent::TransportTimeout { .. }
+            | LifecycleEvent::Confirmed,
+        ) => Err(Error::new(ErrorKind::IllegalTransition, 1)),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use alloc::format;
-
     use super::*;
-
-    #[test]
-    fn secret_key_debug_never_exposes_bytes() {
-        let key = SecretKey::new([0xAB; 32]);
-        let rendered = format!("{key:?}");
-        assert_eq!(rendered, "SecretKey([REDACTED])");
-        assert!(!rendered.contains("171"));
-    }
 
     #[test]
     fn completed_state_rejects_further_events() {

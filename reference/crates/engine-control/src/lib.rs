@@ -14,6 +14,12 @@
 //! # Resource Budget
 //!
 //! Zero dynamic heap allocations on hot [`Engine::step`] ticks once initialized.
+//!
+//! # Design Decisions
+//!
+//! - [`Engine`] is a concrete non-generic Sans-IO struct taking `MonotonicNanos` by value and
+//!   emitting intents into a pre-allocated [`demo_ports::Outbox`]. Rejected alternative: embedding
+//!   storage/bus traits inside [`Engine`], which blocks zero-mock deterministic simulation.
 
 pub(crate) mod config;
 pub(crate) mod error;

@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 1.7 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 1.8 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -637,9 +637,9 @@ pub fn transition(
   supervisor and hardware dead-man watchdog** (whose lease expires without renewal) to drop
   physical hardware into fail-safe state.
 - **[FSM-05] `[test]` Flight-recorder bit-exact replay:** Journal every sequenced `InboundEvent`
-  and `MonotonicNanos` timestamp so `bins/<project>-replay` reproduces any production session,
-  near-miss, or incident offline **bit-for-bit**, asserting identical state digests and `Outbox`
-  effects.
+  and `MonotonicNanos` timestamp so `bins/replay` (`<project>-replay`) reproduces any production
+  session, near-miss, or incident offline **bit-for-bit**, asserting identical state digests and
+  `Outbox` effects.
 
 ---
 
@@ -666,8 +666,8 @@ pub fn transition(
   Postgres; file + parent-dir `fsync` in journals).
 - **[STOR-05] `[test]` Forward-only migrations, native snapshots & `kill -9` proof:** Migrations
   are numbered, transactional, checksummed, and tested against `N - 1` snapshots via
-  `bins/<project>-migrate`. Backups use native consistent snapshot APIs, pass restore drills, and
-  prove crash safety under `kill -9` injection (§13.5).
+  `bins/migrate` (`<project>-migrate`). Backups use native consistent snapshot APIs, pass restore
+  drills, and prove crash safety under `kill -9` injection (§13.5).
 
 ---
 
@@ -901,6 +901,19 @@ allow-dbg-in-tests = false
 cognitive-complexity-threshold = 15
 too-many-lines-threshold = 80
 too-many-arguments-threshold = 5
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Use FixedArena or BTreeMap for deterministic iteration ([SAFE-04])" },
+    { path = "std::collections::HashSet", reason = "Use FixedArena or BTreeSet for deterministic iteration ([SAFE-04])" },
+]
+
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "Inject wall clock from one L2a adapter ([NUM-05])" },
+    { path = "std::time::Instant::now", reason = "Pass MonotonicNanos by value into L0/L2b ([NUM-05])" },
+    { path = "std::thread::sleep", reason = "Sleeping tests and unbounded blocking sleeps are forbidden ([VER-02])" },
+    { path = "std::process::exit", reason = "Return ExitCode from main so Drop and flush run ([CLI-05])" },
+    { path = "std::env::var", reason = "Parse config once in bins/*/src/config.rs ([MOD-07])" },
+]
 ```
 
 - **[LINT-02] `[clippy][arch-gate]` Suppression discipline:** `#[expect(lint, reason = "...")]`
@@ -958,7 +971,8 @@ too-many-arguments-threshold = 5
   across the workspace in one commit; track public surfaces via `cargo-public-api`.
 - **[EXT-03] `[test]` Offline journal & state migration:** Persisted snapshots and flight-
   recorder segments carry `schema_version: u32` + SHA-256 digest. Upgrades run offline via
-  `bins/<project>-migrate` against verified snapshots so live kernels stay single-version.
+  `bins/migrate` (`<project>-migrate`) against verified snapshots so live kernels stay
+  single-version.
 
 ---
 
@@ -1026,13 +1040,15 @@ too-many-arguments-threshold = 5
   and adapter crate documents `//! # Threat Model` (assets, attacker capabilities, trust
   boundaries, mitigations). Classify every log field, span attribute, and metric label as
   `secret | sensitive | internal | public`.
-- **[SEC-03] `[rustc][test]` Zeroizing secrets, redacted `Debug` & canary tests:** Hold keys,
-  tokens, nonces, and credentials in `Zeroize`-on-drop types with **no `#[derive(Debug)]`, no
-  `Display`, and no `Clone`**, implementing a manual constant-string `fmt::Debug`
-  (`write!(f, "<Type>([REDACTED])")`) to satisfy `missing_debug_implementations = "deny"`. Never
-  read secrets from env vars or CLI `argv` (load from `0600` files, OS keyrings, FDs, or HSMs).
-  Prove redaction across JSON outputs, error chains, `tracing` visitors, and panic hooks via
-  secret-canary tests.
+- **[SEC-03] `[rustc][test]` Zeroizing secrets, redacted `Debug` & canary tests:** `L0 core`
+  holds only opaque key handles (`HsmKeyId`), never raw secret bytes. Raw keys, tokens, nonces,
+  and credentials live in `L2a`/`L3` inside vetted `zeroize::ZeroizeOnDrop` wrappers (never
+  hand-rolled `Drop` zeroing loops, which LLVM dead-store elimination deletes in release builds)
+  with **no `#[derive(Debug)]`, no `Display`, and no `Clone`**, implementing a manual
+  constant-string `fmt::Debug` (`write!(f, "<Type>([REDACTED])")`) to satisfy
+  `missing_debug_implementations = "deny"`. Never read secrets from env vars or CLI `argv` (load
+  from `0600`-verified files, OS keyrings, FDs, or HSMs). Prove redaction across JSON outputs,
+  error chains, `tracing` visitors, and panic hooks via secret-canary tests.
 - **[SEC-04] `[test][arch-gate]` Constant-time crypto & OS boundary hardening:** Compare MACs,
   digests, signatures, and tokens strictly via `ConstantTimeEq` (never `==`). Canonicalize and
   jail filesystem paths within an approved root; spawn subprocesses strictly via
@@ -1055,14 +1071,15 @@ too-many-arguments-threshold = 5
   violated invariant, exact remediation). Every DST/fuzz/replay failure prints a single
   copy-pasteable command (`cargo xtask replay --seed <hex>`).
 
-### 20.2 Operator-grade CLI contract (`bins/<project>-ctl` & binary CLIs)
+### 20.2 Operator-grade CLI contract (`bins/ctl` & binary CLIs)
 
 - **[CLI-01] `[test]` Strict `<bin> <noun> <verb> [flags]` grammar on a vetted CLI parser:**
   Every `L3` binary uses a resource-first hierarchy (`ctl actuator arm`, `ctl ledger verify`,
-  `ctl journal replay`) built on a vetted CLI parser (**`clap` builder API** with
-  `default-features = false`, zero proc-macros, for aligned `--help`, typo suggestions,
-  `--flag=value` parsing, and `clap_complete` readiness without `syn`/`clap_derive` compile
-  bloat — never hand-rolled `std::env::args()` loops in operator CLIs).
+  `ctl journal replay`, `ctl completions generate <shell>`) built on a vetted CLI parser
+  (**`clap` builder API** with `default-features = false`, zero proc-macros, for aligned `--help`,
+  typo suggestions, `--flag=value` parsing, and `clap_complete` readiness without
+  `syn`/`clap_derive` compile bloat — never hand-rolled `std::env::args()` loops in operator
+  CLIs).
 - **[CLI-02] `[test]` Universal `--output text|json` & stream purity:** Every subcommand supports
   `--output text|json`. `stdout` emits only the primary result or versioned JSON envelope
   (`{ "schema_version": 1, "ok": true, "data": ... }` / `{ "schema_version": 1, "ok": false,

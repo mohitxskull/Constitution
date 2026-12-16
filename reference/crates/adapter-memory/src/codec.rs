@@ -45,28 +45,30 @@ pub fn decode_command_frame(bytes: &[u8]) -> Result<CommandId, Error> {
         let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
         return Err(Error::new(ErrorKind::MalformedFrame, len));
     }
-    let version_bytes: [u8; 2] = bytes
-        .get(0..2)
-        .and_then(|s| s.try_into().ok())
-        .ok_or(Error::new(ErrorKind::MalformedFrame, 0))?;
+    let version_bytes: [u8; 2] = read_fixed_array(bytes, 0..2, 0)?;
     let version = u16::from_be_bytes(version_bytes);
     if version != PROTOCOL_VERSION {
         return Err(Error::new(ErrorKind::MalformedFrame, u32::from(version)));
     }
-    let len_bytes: [u8; 4] = bytes
-        .get(2..6)
-        .and_then(|s| s.try_into().ok())
-        .ok_or(Error::new(ErrorKind::MalformedFrame, 2))?;
+    let len_bytes: [u8; 4] = read_fixed_array(bytes, 2..6, 2)?;
     let declared_len = u32::from_be_bytes(len_bytes);
     if declared_len != 8 {
         return Err(Error::new(ErrorKind::MalformedFrame, declared_len));
     }
-    let id_bytes: [u8; 8] = bytes
-        .get(6..14)
-        .and_then(|s| s.try_into().ok())
-        .ok_or(Error::new(ErrorKind::MalformedFrame, 6))?;
+    let id_bytes: [u8; 8] = read_fixed_array(bytes, 6..14, 6)?;
     let raw_id = u64::from_be_bytes(id_bytes);
     CommandId::try_new(raw_id).map_err(|_| Error::new(ErrorKind::InvalidPayload, 0))
+}
+
+fn read_fixed_array<const N: usize>(
+    bytes: &[u8],
+    range: core::ops::Range<usize>,
+    offset: u32,
+) -> Result<[u8; N], Error> {
+    let slice = bytes
+        .get(range)
+        .ok_or(Error::new(ErrorKind::MalformedFrame, offset))?;
+    <[u8; N]>::try_from(slice).map_err(|_| Error::new(ErrorKind::MalformedFrame, offset))
 }
 
 #[cfg(test)]

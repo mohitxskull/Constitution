@@ -9,46 +9,85 @@ use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbo
 
 use crate::cli::ParsedCommand;
 use crate::config::RuntimeConfig;
+use crate::error::{Error, ErrorKind};
 use crate::output;
 
 /// Execute a validated CLI command and map outcomes to the total exit-code contract.
-pub fn execute(cmd: &ParsedCommand) -> ExitCode {
+pub fn execute(command: &ParsedCommand) -> ExitCode {
     let config = match RuntimeConfig::default_bounded() {
-        Ok(cfg) => cfg,
+        Ok(config) => config,
         Err(err) => {
-            output::emit_error(cmd.output, err.code(), "InvalidInput", &err.to_string());
+            output::emit_error(
+                command.output,
+                err.code(),
+                "InvalidInput",
+                err.message(),
+                err.remediation(),
+            );
             return ExitCode::from(2);
         }
     };
-    let step_mm = match Millimeters::try_new(cmd.step_mm) {
+    let step_mm = match Millimeters::try_new(command.step_mm) {
         Ok(mm) => mm,
         Err(err) => {
-            output::emit_error(cmd.output, "NUM-03", "BoundExceeded", &err.to_string());
+            output::emit_error(
+                command.output,
+                "NUM-03",
+                "BoundExceeded",
+                &err.to_string(),
+                "specify `--step-mm` within hardware travel limits",
+            );
             return ExitCode::from(2);
         }
     };
-    if cmd.dry_run {
-        output::emit_success(cmd.output, step_mm.as_u32(), true, 0);
+    if command.dry_run {
+        output::emit_success(command.output, step_mm.as_u32(), true, 0);
         return ExitCode::SUCCESS;
     }
-    if let Some(path) = &cmd.confirm_token_file
-        && std::fs::metadata(path).is_err()
+    if let Some(path) = &command.confirm_token_file
+        && let Err(err) = verify_confirm_token_file(path)
     {
-        let err = crate::error::Error::new(
-            crate::error::ErrorKind::Auth,
-            "CLI-04",
-            "confirmation token file unreadable; provide a 0600 token file",
+        output::emit_error(
+            command.output,
+            err.code(),
+            "Auth",
+            err.message(),
+            err.remediation(),
         );
-        output::emit_error(cmd.output, err.code(), "Auth", &err.to_string());
         return match err.kind() {
-            crate::error::ErrorKind::Auth => ExitCode::from(3),
-            crate::error::ErrorKind::InvalidInput => ExitCode::from(2),
+            ErrorKind::Auth => ExitCode::from(3),
+            ErrorKind::InvalidInput => ExitCode::from(2),
         };
     }
-    run_live_step(config, cmd, step_mm)
+    run_live_step(config, command, step_mm)
 }
 
-fn run_live_step(config: RuntimeConfig, cmd: &ParsedCommand, step_mm: Millimeters) -> ExitCode {
+fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
+    let metadata = std::fs::metadata(path).map_err(|_| {
+        Error::new(
+            ErrorKind::Auth,
+            "CLI-04",
+            "confirmation token file is unreadable",
+            "provide an existing owner-only `0600` confirmation token file",
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = metadata.permissions().mode() & 0o777;
+        if (mode & 0o077) != 0 {
+            return Err(Error::new(
+                ErrorKind::Auth,
+                "SEC-03",
+                format!("confirmation token file has insecure permissions {mode:04o}"),
+                "restrict file permissions via `chmod 0600 <path>`",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millimeters) -> ExitCode {
     let mut engine = Engine::new(config.engine);
     engine.arm_nominal();
     let mut driver = MemoryDriver::new(config.adapter, 42);
@@ -63,7 +102,13 @@ fn run_live_step(config: RuntimeConfig, cmd: &ParsedCommand, step_mm: Millimeter
         command_hash: Digest::new([1_u8; 32]),
     };
     if let Err(err) = engine.step(now, submit, &mut outbox) {
-        output::emit_error(cmd.output, "AUTH-04", "PolicyDenied", &err.to_string());
+        output::emit_error(
+            command.output,
+            "AUTH-04",
+            "PolicyDenied",
+            &err.to_string(),
+            "reduce displacement or verify interlock state via `--dry-run`",
+        );
         return ExitCode::from(5);
     }
     for effect in outbox.as_slice() {
@@ -73,7 +118,13 @@ fn run_live_step(config: RuntimeConfig, cmd: &ParsedCommand, step_mm: Millimeter
         } = *effect
             && let Err(err) = driver.persist_intent(id, mm)
         {
-            output::emit_error(cmd.output, "STOR-01", "Connectivity", &err.to_string());
+            output::emit_error(
+                command.output,
+                "STOR-01",
+                "Connectivity",
+                &err.to_string(),
+                "verify durable storage availability before retrying",
+            );
             return ExitCode::from(4);
         }
     }
@@ -83,7 +134,13 @@ fn run_live_step(config: RuntimeConfig, cmd: &ParsedCommand, step_mm: Millimeter
         InboundEvent::IntentPersisted { command_id },
         &mut outbox,
     ) {
-        output::emit_error(cmd.output, "FSM-01", "DomainHalt", &err.to_string());
+        output::emit_error(
+            command.output,
+            "FSM-01",
+            "DomainHalt",
+            &err.to_string(),
+            "inspect durable journal and reconcile ambiguous intents",
+        );
         return ExitCode::from(5);
     }
     for effect in outbox.as_slice() {
@@ -93,12 +150,18 @@ fn run_live_step(config: RuntimeConfig, cmd: &ParsedCommand, step_mm: Millimeter
         } = *effect
             && let Err(err) = driver.transmit(id, mm)
         {
-            output::emit_error(cmd.output, "WIRE-02", "Connectivity", &err.to_string());
+            output::emit_error(
+                command.output,
+                "WIRE-02",
+                "Connectivity",
+                &err.to_string(),
+                "inspect actuation bus connectivity and reconcile",
+            );
             return ExitCode::from(4);
         }
     }
     output::emit_success(
-        cmd.output,
+        command.output,
         step_mm.as_u32(),
         false,
         driver.transmitted().len(),

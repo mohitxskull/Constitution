@@ -12,6 +12,7 @@ readme = false
 [dependencies]
 demo-core.workspace = true
 demo-ports.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

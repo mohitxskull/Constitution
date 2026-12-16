@@ -1,5 +1,6 @@
-//! CLI UX contract tests (`[CLI-01]`–`[CLI-05]`).
+//! CLI UX and security contract tests (`[CLI-01]`–`[CLI-05]`, `[SEC-03]`).
 
+use std::fs;
 use std::process::Command;
 
 #[test]
@@ -29,10 +30,83 @@ fn ctl_dry_run_json_emits_versioned_envelope_on_stdout() {
 }
 
 #[test]
-fn ctl_force_flag_is_rejected_with_exit_code_2() {
+fn ctl_force_flag_with_json_emits_remediation_envelope_and_exits_2() {
     let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
-        .args(["actuator", "step", "--step-mm", "100", "--force"])
+        .args([
+            "actuator",
+            "step",
+            "--step-mm",
+            "100",
+            "--output",
+            "json",
+            "--force",
+        ])
         .output()
         .expect("demo-ctl binary executes");
     assert_eq!(output.status.code(), Some(2), "--force must exit 2");
+    let stdout = String::from_utf8(output.stdout).expect("utf-8 stdout");
+    assert!(
+        stdout.contains("\"ok\":false") && stdout.contains("\"remediation\":"),
+        "JSON error envelope must include remediation: {stdout}"
+    );
+}
+
+#[test]
+fn ctl_version_includes_semver_git_sha_target_and_rustc() {
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args(["--version"])
+        .output()
+        .expect("demo-ctl binary executes");
+    assert!(output.status.success(), "--version must exit 0");
+    let stdout = String::from_utf8(output.stdout).expect("utf-8 stdout");
+    assert!(
+        stdout.contains("rustc") && stdout.contains(env!("CARGO_PKG_VERSION")),
+        "version banner missing required metadata: {stdout}"
+    );
+}
+
+#[test]
+fn ctl_completions_generate_runs_zero_io() {
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args(["completions", "generate", "bash"])
+        .output()
+        .expect("demo-ctl binary executes");
+    assert!(output.status.success(), "completions must exit 0");
+    let stdout = String::from_utf8(output.stdout).expect("utf-8 stdout");
+    assert!(
+        stdout.contains("complete -F _demo_ctl demo-ctl"),
+        "unexpected bash completion script: {stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn ctl_rejects_world_readable_confirm_token_file_with_exit_3() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let token_path = std::env::temp_dir().join(format!(
+        "demo_ctl_insecure_token_{}.txt",
+        std::process::id()
+    ));
+    fs::write(&token_path, "dummy-token").expect("write temp token file");
+    fs::set_permissions(&token_path, fs::Permissions::from_mode(0o644))
+        .expect("set 0644 permissions");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args([
+            "actuator",
+            "step",
+            "--step-mm",
+            "100",
+            "--confirm-token-file",
+            token_path.to_str().expect("utf-8 temp path"),
+        ])
+        .output()
+        .expect("demo-ctl binary executes");
+    fs::remove_file(&token_path).expect("cleanup temp token file");
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "insecure 0644 token file must exit 3"
+    );
 }

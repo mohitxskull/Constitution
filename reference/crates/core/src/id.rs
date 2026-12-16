@@ -10,6 +10,10 @@ pub struct CommandId(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Digest([u8; 32]);
 
+/// Opaque non-zero HSM key handle (`L0` never holds raw secret bytes, `[SEC-03]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HsmKeyId(u32);
+
 impl CommandId {
     /// Parse a non-zero command identifier.
     ///
@@ -49,5 +53,25 @@ impl Digest {
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+impl HsmKeyId {
+    /// Parse a non-zero HSM key identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::BoundExceeded`] if `raw` is zero.
+    pub const fn try_new(raw: u32) -> Result<Self, Error> {
+        if raw == 0 {
+            return Err(Error::new(ErrorKind::BoundExceeded, 0));
+        }
+        Ok(Self(raw))
+    }
+
+    /// Return the underlying fixed-width key handle.
+    #[must_use]
+    pub const fn as_u32(self) -> u32 {
+        self.0
     }
 }

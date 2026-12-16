@@ -21,10 +21,22 @@ impl RuntimeConfig {
     ///
     /// Returns a typed [`Error`] if any static bound fails validation.
     pub fn default_bounded() -> Result<Self, Error> {
-        let engine = EngineConfig::try_new(64, 1_000_000)
-            .map_err(|err| Error::new(ErrorKind::InvalidInput, "CONFIG", err.to_string()))?;
-        let adapter = AdapterConfig::try_new(64)
-            .map_err(|err| Error::new(ErrorKind::InvalidInput, "CONFIG", err.to_string()))?;
+        let engine = EngineConfig::try_new(64, 1_000_000).map_err(|err| {
+            Error::new(
+                ErrorKind::InvalidInput,
+                "CONFIG",
+                err.to_string(),
+                "adjust engine startup bounds",
+            )
+        })?;
+        let adapter = AdapterConfig::try_new(64).map_err(|err| {
+            Error::new(
+                ErrorKind::InvalidInput,
+                "CONFIG",
+                err.to_string(),
+                "adjust adapter startup bounds",
+            )
+        })?;
         Ok(Self { engine, adapter })
     }
 }

@@ -17,20 +17,21 @@ pub fn emit_success(format: OutputFormat, step_mm: u32, dry_run: bool, transmitt
     write_stdout_line(&line);
 }
 
-/// Render a typed error envelope to `stdout` (JSON) or `stderr` (text).
-pub fn emit_error(format: OutputFormat, code: &str, kind: &str, message: &str) {
+/// Render a typed 3-part error envelope to `stdout` (JSON) or `stderr` (text) (`[CLI-02]`).
+pub fn emit_error(format: OutputFormat, code: &str, kind: &str, message: &str, remediation: &str) {
     match format {
         OutputFormat::Json => {
             let escaped_code = escape_json_str(code);
             let escaped_kind = escape_json_str(kind);
-            let escaped_msg = escape_json_str(message);
+            let escaped_message = escape_json_str(message);
+            let escaped_remediation = escape_json_str(remediation);
             let line = format!(
-                "{{\"schema_version\":1,\"ok\":false,\"error\":{{\"code\":\"{escaped_code}\",\"kind\":\"{escaped_kind}\",\"message\":\"{escaped_msg}\"}}}}"
+                "{{\"schema_version\":1,\"ok\":false,\"error\":{{\"code\":\"{escaped_code}\",\"kind\":\"{escaped_kind}\",\"message\":\"{escaped_message}\",\"remediation\":\"{escaped_remediation}\"}}}}"
             );
             write_stdout_line(&line);
         }
         OutputFormat::Text => {
-            write_stderr_line(&format!("[{code}] ({kind}) {message}"));
+            write_stderr_line(&format!("[{code}] ({kind}) {message} — {remediation}"));
         }
     }
 }
