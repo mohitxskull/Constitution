@@ -1,6 +1,9 @@
 //! Startup configuration for `demo-ctl`.
 
+use std::path::Path;
+
 use demo_adapter_memory::AdapterConfig;
+use demo_adapter_sqlite::AuditKey;
 use demo_engine_control::EngineConfig;
 
 use crate::error::{Error, ErrorKind};
@@ -38,5 +41,27 @@ impl RuntimeConfig {
             )
         })?;
         Ok(Self { engine, adapter })
+    }
+
+    /// Load the flight audit key once from its owner-only file.
+    ///
+    /// Key material is never accepted from `argv` or the environment: only the file
+    /// path crosses the CLI boundary ([SEC-03], [SEC-05]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an auth [`Error`] if the file is unsafe, unreadable or not 32 bytes.
+    pub fn audit_key(path: Option<&str>) -> Result<Option<AuditKey>, Error> {
+        path.map(|path| {
+            AuditKey::from_file(Path::new(path)).map_err(|err| {
+                Error::new(
+                    ErrorKind::Auth,
+                    "SEC-03",
+                    format!("audit key file rejected: {err}"),
+                    "provide a regular 0600 file containing exactly 32 key bytes",
+                )
+            })
+        })
+        .transpose()
     }
 }

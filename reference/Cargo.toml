@@ -25,6 +25,9 @@ publish = false
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 # Why: Bind stored records to canonical bytes without a custom hash implementation.
 sha2 = { version = "0.11", default-features = false }
+# Why: Key the flight audit chain and checkpoints with HMAC-SHA256 so rewriting the
+# chain without the key fails, instead of trusting an unkeyed hash chain ([WIRE-05]).
+hmac = { version = "0.13", default-features = false }
 # Why: Give each crash test a unique, automatically removed database directory.
 tempfile = { version = "3.27", default-features = false }
 demo-adapter-sqlite = { path = "crates/adapter-sqlite" }

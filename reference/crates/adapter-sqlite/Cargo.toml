@@ -12,8 +12,10 @@ readme = false
 [dependencies]
 demo-core.workspace = true
 demo-ports.workspace = true
+hmac.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use demo_adapter_sqlite::{FlightAction, FlightConfig, FlightLog};
+use demo_adapter_sqlite::{AuditKey, FlightAction, FlightConfig, FlightLog};
 use demo_core::{CommandId, MonotonicNanos};
 use demo_engine_control::Engine;
 use demo_ports::{Error, InboundEvent};
@@ -15,7 +15,7 @@ use crate::output;
 /// Records actions before the engine applies them, then seals the final state.
 #[derive(Debug)]
 pub struct Recorder {
-    log: Option<FlightLog>,
+    log: Option<(FlightLog, AuditKey)>,
     format: OutputFormat,
 }
 
@@ -29,9 +29,10 @@ impl Recorder {
         command: &ParsedCommand,
         config: RuntimeConfig,
         now: MonotonicNanos,
+        key: Option<AuditKey>,
     ) -> Result<Self, ExitCode> {
-        let log = match &command.flight_path {
-            Some(path) => {
+        let log = match (&command.flight_path, key) {
+            (Some(path), Some(key)) => {
                 let bounds = FlightConfig::try_new(
                     config.engine.active_slots_max(),
                     config.engine.watchdog_lease_ns_max(),
@@ -40,9 +41,10 @@ impl Recorder {
                 .map_err(|err| failure(command.output, &err))?;
                 let log = FlightLog::create(Path::new(path), bounds)
                     .map_err(|err| failure(command.output, &err))?;
-                Some(log)
+                Some((log, key))
             }
-            None => None,
+            (None, None) => None,
+            _ => return Err(ExitCode::from(2)),
         };
         Ok(Self {
             log,
@@ -75,8 +77,8 @@ impl Recorder {
     /// Returns the process exit code if the seal cannot be written.
     pub fn seal(&mut self, engine: &Engine) -> Result<(), ExitCode> {
         let format = self.format;
-        if let Some(log) = self.log.as_mut() {
-            log.seal(&engine.state_bytes())
+        if let Some((log, key)) = self.log.as_mut() {
+            log.seal(&engine.state_bytes(), key)
                 .map_err(|err| failure(format, &err))?;
         }
         Ok(())
@@ -84,8 +86,9 @@ impl Recorder {
 
     fn record(&mut self, action: FlightAction) -> Result<(), ExitCode> {
         let format = self.format;
-        if let Some(log) = self.log.as_mut() {
-            log.append(action).map_err(|err| failure(format, &err))?;
+        if let Some((log, key)) = self.log.as_mut() {
+            log.append(action, key)
+                .map_err(|err| failure(format, &err))?;
         }
         Ok(())
     }

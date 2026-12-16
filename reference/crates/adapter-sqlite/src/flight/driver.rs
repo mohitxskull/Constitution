@@ -4,11 +4,12 @@ use std::path::Path;
 
 use demo_core::MonotonicNanos;
 use demo_ports::Error;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::{ALREADY_SEALED, INVALID, UNSEALED, storage};
-use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, SCHEMA_VERSION};
+use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS};
 
+use super::audit::{self, AuditKey};
 use super::codec::{FlightAction, decode_action, encode_action};
 
 /// Record the fixed bounds of a new flight session.
@@ -145,11 +146,17 @@ impl FlightLog {
     /// # Errors
     ///
     /// Returns a classified [`Error`] if the journal is sealed or storage fails.
-    pub fn append(&mut self, action: FlightAction) -> Result<(), Error> {
-        self.0
-            .execute(ACTION_INSERT, [encode_action(action)])
+    pub fn append(&mut self, action: FlightAction, key: &AuditKey) -> Result<(), Error> {
+        let payload = encode_action(action);
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| storage(&err))?;
-        Ok(())
+        tx.execute(ACTION_INSERT, [payload.as_slice()])
+            .map_err(|err| terminal(&err))?;
+        let sequence = tx.last_insert_rowid();
+        audit::append_action(&tx, sequence, &payload, key)?;
+        tx.commit().map_err(|err| storage(&err))
     }
 
     /// Seal the session with its canonical final state. Only one seal is possible.
@@ -157,50 +164,63 @@ impl FlightLog {
     /// # Errors
     ///
     /// Returns [`Error`] if already sealed or the state is empty/oversized.
-    pub fn seal(&mut self, state: &[u8]) -> Result<(), Error> {
+    pub fn seal(&mut self, state: &[u8], key: &AuditKey) -> Result<(), Error> {
         let length = i64::try_from(state.len()).map_err(|_| INVALID)?;
         if !(15..=i64::from(u32::MAX)).contains(&length) {
             return Err(INVALID);
         }
-        self.0.execute(SEAL_INSERT, [state]).map_err(|err| {
-            if err.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
-                ALREADY_SEALED
-            } else {
-                storage(&err)
-            }
-        })?;
-        Ok(())
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| storage(&err))?;
+        tx.execute(SEAL_INSERT, [state])
+            .map_err(|err| terminal(&err))?;
+        audit::append_seal(&tx, state, key)?;
+        tx.commit().map_err(|err| storage(&err))
     }
 
-    /// Verify and read one sealed journal without modifying it.
+    /// Verify and read one sealed journal, applying forward migrations first.
     ///
     /// # Errors
     ///
-    /// Rejects incompatible schemas, gaps, malformed actions or a missing seal.
-    pub fn open(path: &Path) -> Result<FlightSession, Error> {
-        let connection = Connection::open_with_flags(
+    /// Rejects incompatible schemas, gaps, malformed actions, a missing seal or
+    /// audit chain, and any MAC or checkpoint mismatch.
+    pub fn open(path: &Path, key: &AuditKey) -> Result<FlightSession, Error> {
+        let mut connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(|err| storage(&err))?;
+        schema::initialize(
+            &mut connection,
+            FLIGHT_MIGRATIONS,
+            FLIGHT_APPLICATION_ID,
+            false,
+        )?;
         connection
             .pragma_update(None, "query_only", true)
             .map_err(|err| storage(&err))?;
-        if schema::identity(&connection)? != (FLIGHT_APPLICATION_ID, SCHEMA_VERSION) {
-            return Err(INVALID);
-        }
-        schema::verify(&connection, FLIGHT_MIGRATIONS)?;
         let config = read_config(&connection)?;
         let actions = read_actions(&connection)?;
         let sealed_state: Option<Vec<u8>> = connection
             .query_row(SEAL_SELECT, [], |row| row.get(0))
             .optional()
             .map_err(|err| storage(&err))?;
+        let sealed_state = sealed_state.ok_or(UNSEALED)?;
+        audit::verify(&connection, &actions, &sealed_state, key)?;
         Ok(FlightSession {
             config,
             actions,
-            sealed_state: sealed_state.ok_or(UNSEALED)?,
+            sealed_state,
         })
+    }
+}
+
+fn terminal(err: &rusqlite::Error) -> Error {
+    if err.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
+        ALREADY_SEALED
+    } else {
+        storage(err)
     }
 }
 

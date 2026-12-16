@@ -12,7 +12,7 @@ use crate::output;
 
 /// Verify one sealed journal.
 pub fn execute(config: &ReplayConfig, format: OutputFormat) -> ExitCode {
-    let session = match FlightLog::open(config.path()) {
+    let session = match FlightLog::open(config.path(), config.audit_key()) {
         Ok(session) => session,
         Err(err) => {
             output::emit_error(

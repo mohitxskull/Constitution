@@ -1,0 +1,331 @@
+//! Keyed tamper-evident audit chain and sealed checkpoint over the flight journal.
+//!
+//! # Threat Model
+//!
+//! The database file is attacker-writable but the HMAC key is not. An attacker may
+//! rewrite every row and hash link, but cannot produce a checkpoint MAC accepted by
+//! [`AuditKey`]. A stolen key or a compromised host defeats this chain; anchoring the
+//! checkpoint in an external append-only witness is the remaining `[WIRE-05]` step.
+
+use core::fmt;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use demo_ports::Error;
+use hmac::digest::{CtOutput, Output};
+use hmac::{Hmac, KeyInit, Mac};
+use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest as _, Sha256};
+use zeroize::Zeroizing;
+
+use crate::error::{INVALID, storage};
+
+use super::codec::{FlightAction, encode_action};
+
+/// Domain separator for audit entries.
+pub(super) const ENTRY_DOMAIN: &[u8] = b"constitution/flight/audit/v1\0";
+/// Domain separator for sealed checkpoints.
+const CHECKPOINT_DOMAIN: &[u8] = b"constitution/flight/checkpoint/v1\0";
+/// Width of every hash and MAC in the chain.
+const HASH_BYTES: usize = 32;
+/// Link value preceding the first audit entry.
+const GENESIS: [u8; HASH_BYTES] = [0; HASH_BYTES];
+
+/// Read the newest audit entry.
+const AUDIT_TAIL: &str = include_str!("../../sql/flight_audit_tail.sql");
+/// Append one audit entry.
+const AUDIT_INSERT: &str = include_str!("../../sql/flight_audit_insert.sql");
+/// Read the whole audit chain in sequence order.
+const AUDIT_SELECT: &str = include_str!("../../sql/flight_audit_select.sql");
+/// Append one sealed checkpoint.
+const CHECKPOINT_INSERT: &str = include_str!("../../sql/flight_checkpoint_insert.sql");
+/// Read the newest sealed checkpoint.
+const CHECKPOINT_LATEST: &str = include_str!("../../sql/flight_checkpoint_latest.sql");
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// 256-bit HMAC key for the flight audit chain.
+///
+/// The wrapped bytes zeroize on drop and never appear in `Debug` output. Production
+/// custody is external: the composition root loads key material from an HSM, OS
+/// keyring or `0600` file and never from `argv` or the environment ([SEC-03],
+/// [SEC-05]). [`AuditKey::from_file`] is the sole public constructor.
+pub struct AuditKey(Zeroizing<[u8; HASH_BYTES]>);
+
+impl AuditKey {
+    /// Load exactly 32 key bytes from an owner-only regular file.
+    ///
+    /// Rejects symlinks and other non-regular files, any group or other permission
+    /// bits on Unix, and files whose length is not exactly 32 bytes. Key bytes are
+    /// read into volatile-zeroizing storage, never an ordinary `Vec`.
+    ///
+    /// Production custody stays external: the path is supplied by the composition
+    /// root and key material never comes from `argv` or the environment ([SEC-03],
+    /// [SEC-05]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the file is missing, unsafe, unreadable or the wrong length.
+    pub fn from_file(path: &Path) -> Result<Self, Error> {
+        let metadata = path.symlink_metadata().map_err(|_| INVALID)?;
+        if !metadata.file_type().is_file() {
+            return Err(INVALID);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = metadata.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                return Err(INVALID);
+            }
+        }
+        let mut file = File::open(path).map_err(|_| INVALID)?;
+        let mut bytes = Zeroizing::new([0_u8; HASH_BYTES]);
+        file.read_exact(bytes.as_mut_slice()).map_err(|_| INVALID)?;
+        let mut extra = Zeroizing::new([0_u8; 1]);
+        if file.read(extra.as_mut_slice()).map_err(|_| INVALID)? != 0 {
+            return Err(INVALID);
+        }
+        Ok(Self(bytes))
+    }
+
+    /// Wrap 32 bytes of key material for in-crate unit tests.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn from_bytes(bytes: [u8; HASH_BYTES]) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    fn tag(&self, parts: &[&[u8]]) -> Result<[u8; HASH_BYTES], Error> {
+        let mut mac = HmacSha256::new_from_slice(self.0.as_slice()).map_err(|_| INVALID)?;
+        for part in parts {
+            mac.update(part);
+        }
+        Ok(mac.finalize().into_bytes().into())
+    }
+
+    fn verify(&self, parts: &[&[u8]], tag: &[u8]) -> Result<(), Error> {
+        let mut mac = HmacSha256::new_from_slice(self.0.as_slice()).map_err(|_| INVALID)?;
+        for part in parts {
+            mac.update(part);
+        }
+        mac.verify_slice(tag).map_err(|_| INVALID)
+    }
+}
+
+impl fmt::Debug for AuditKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AuditKey([REDACTED])")
+    }
+}
+
+/// One persisted audit row.
+struct AuditRow {
+    sequence: i64,
+    prev_hash: Vec<u8>,
+    entry_hash: Vec<u8>,
+    payload: Vec<u8>,
+    mac: Vec<u8>,
+}
+
+/// Append the audit entry for one action and bind it to the action sequence.
+pub(super) fn append_action(
+    connection: &Connection,
+    action_sequence: i64,
+    payload: &[u8],
+    key: &AuditKey,
+) -> Result<(), Error> {
+    let (sequence, previous) = next(connection)?;
+    if sequence != action_sequence {
+        return Err(INVALID);
+    }
+    append(connection, sequence, &previous, payload, key)?;
+    Ok(())
+}
+
+/// Append the audit entry for the sealed state, then its checkpoint.
+pub(super) fn append_seal(
+    connection: &Connection,
+    payload: &[u8],
+    key: &AuditKey,
+) -> Result<(), Error> {
+    let (sequence, previous) = next(connection)?;
+    let entry_hash = append(connection, sequence, &previous, payload, key)?;
+    append_checkpoint(connection, sequence, &entry_hash, key)
+}
+
+fn next(connection: &Connection) -> Result<(i64, [u8; HASH_BYTES]), Error> {
+    let tail: Option<(i64, Vec<u8>)> = connection
+        .query_row(AUDIT_TAIL, [], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()
+        .map_err(|err| storage(&err))?;
+    match tail {
+        Some((sequence, hash)) => Ok((sequence.checked_add(1).ok_or(INVALID)?, fixed(&hash)?)),
+        None => Ok((1, GENESIS)),
+    }
+}
+
+fn append(
+    connection: &Connection,
+    sequence: i64,
+    previous: &[u8; HASH_BYTES],
+    payload: &[u8],
+    key: &AuditKey,
+) -> Result<[u8; HASH_BYTES], Error> {
+    let sequence_u64 = u64::try_from(sequence).map_err(|_| INVALID)?;
+    let sequence_bytes = sequence_u64.to_be_bytes();
+    let entry_hash = hash_entry(sequence_u64, previous, payload);
+    let mac = key.tag(&[ENTRY_DOMAIN, &sequence_bytes, previous, payload])?;
+    connection
+        .execute(
+            AUDIT_INSERT,
+            params![
+                sequence,
+                previous.as_slice(),
+                entry_hash.as_slice(),
+                payload,
+                mac.as_slice()
+            ],
+        )
+        .map_err(|err| storage(&err))?;
+    Ok(entry_hash)
+}
+
+fn append_checkpoint(
+    connection: &Connection,
+    sequence: i64,
+    entry_hash: &[u8; HASH_BYTES],
+    key: &AuditKey,
+) -> Result<(), Error> {
+    let sequence_bytes = u64::try_from(sequence).map_err(|_| INVALID)?.to_be_bytes();
+    let mac = key.tag(&[CHECKPOINT_DOMAIN, &sequence_bytes, entry_hash])?;
+    connection
+        .execute(
+            CHECKPOINT_INSERT,
+            params![sequence, entry_hash.as_slice(), mac.as_slice()],
+        )
+        .map_err(|err| storage(&err))?;
+    Ok(())
+}
+
+/// Verify the audit chain against the recorded actions and sealed state.
+pub(super) fn verify(
+    connection: &Connection,
+    actions: &[FlightAction],
+    sealed_state: &[u8],
+    key: &AuditKey,
+) -> Result<(), Error> {
+    let rows = read(connection)?;
+    if rows.len() != actions.len().checked_add(1).ok_or(INVALID)? {
+        return Err(INVALID);
+    }
+    let mut previous = GENESIS;
+    for (index, row) in rows.iter().enumerate() {
+        let sequence = u64::try_from(row.sequence).map_err(|_| INVALID)?;
+        let expected = u64::try_from(index)
+            .map_err(|_| INVALID)?
+            .checked_add(1)
+            .ok_or(INVALID)?;
+        if sequence != expected {
+            return Err(INVALID);
+        }
+        let payload = match actions.get(index) {
+            Some(action) => encode_action(*action),
+            None => sealed_state.to_vec(),
+        };
+        if row.payload != payload {
+            return Err(INVALID);
+        }
+        previous = verify_entry(sequence, &previous, row, key)?;
+    }
+    verify_checkpoint(connection, rows.last().ok_or(INVALID)?, &previous, key)
+}
+
+fn read(connection: &Connection) -> Result<Vec<AuditRow>, Error> {
+    let mut statement = connection
+        .prepare(AUDIT_SELECT)
+        .map_err(|err| storage(&err))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(AuditRow {
+                sequence: row.get(0)?,
+                prev_hash: row.get(1)?,
+                entry_hash: row.get(2)?,
+                payload: row.get(3)?,
+                mac: row.get(4)?,
+            })
+        })
+        .map_err(|err| storage(&err))?;
+    let mut audit = Vec::new();
+    for row in rows {
+        audit.push(row.map_err(|err| storage(&err))?);
+    }
+    Ok(audit)
+}
+
+fn verify_entry(
+    sequence: u64,
+    previous: &[u8; HASH_BYTES],
+    row: &AuditRow,
+    key: &AuditKey,
+) -> Result<[u8; HASH_BYTES], Error> {
+    let prev_hash = fixed(&row.prev_hash)?;
+    if !digest_eq(&prev_hash, previous) {
+        return Err(INVALID);
+    }
+    let entry_hash = hash_entry(sequence, previous, &row.payload);
+    let stored_hash = fixed(&row.entry_hash)?;
+    if !digest_eq(&entry_hash, &stored_hash) {
+        return Err(INVALID);
+    }
+    let sequence_bytes = sequence.to_be_bytes();
+    key.verify(
+        &[ENTRY_DOMAIN, &sequence_bytes, previous, &row.payload],
+        &row.mac,
+    )?;
+    Ok(stored_hash)
+}
+
+fn verify_checkpoint(
+    connection: &Connection,
+    last: &AuditRow,
+    entry_hash: &[u8; HASH_BYTES],
+    key: &AuditKey,
+) -> Result<(), Error> {
+    let checkpoint: Option<(i64, Vec<u8>, Vec<u8>)> = connection
+        .query_row(CHECKPOINT_LATEST, [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .optional()
+        .map_err(|err| storage(&err))?;
+    let (sequence, stored_hash, mac) = checkpoint.ok_or(INVALID)?;
+    if sequence != last.sequence {
+        return Err(INVALID);
+    }
+    let stored_hash = fixed(&stored_hash)?;
+    if !digest_eq(&stored_hash, entry_hash) {
+        return Err(INVALID);
+    }
+    let sequence_bytes = u64::try_from(sequence).map_err(|_| INVALID)?.to_be_bytes();
+    key.verify(&[CHECKPOINT_DOMAIN, &sequence_bytes, &stored_hash], &mac)
+}
+
+fn hash_entry(sequence: u64, previous: &[u8; HASH_BYTES], payload: &[u8]) -> [u8; HASH_BYTES] {
+    let mut hasher = Sha256::new();
+    hasher.update(ENTRY_DOMAIN);
+    hasher.update(sequence.to_be_bytes());
+    hasher.update(previous);
+    hasher.update(payload);
+    hasher.finalize().into()
+}
+
+fn fixed(bytes: &[u8]) -> Result<[u8; HASH_BYTES], Error> {
+    bytes.try_into().map_err(|_| INVALID)
+}
+
+fn digest_eq(left: &[u8; HASH_BYTES], right: &[u8; HASH_BYTES]) -> bool {
+    let left = CtOutput::<Sha256>::new(Output::<Sha256>::from(*left));
+    let right = CtOutput::<Sha256>::new(Output::<Sha256>::from(*right));
+    left == right
+}

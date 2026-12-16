@@ -33,4 +33,4 @@ pub use codec::{Recovery, canonical_intent};
 #[doc(inline)]
 pub use driver::Journal;
 #[doc(inline)]
-pub use flight::{FlightAction, FlightConfig, FlightLog, FlightSession};
+pub use flight::{AuditKey, FlightAction, FlightConfig, FlightLog, FlightSession};

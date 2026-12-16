@@ -15,12 +15,12 @@ pub(super) const MIGRATION_LEDGER: &str = include_str!("../migrations/ledger.sql
 pub(super) const INTENT_SCHEMA: &str = include_str!("../migrations/intent_0001_initial.sql");
 /// Flight journal schema, loaded from its native SQL artifact.
 pub(super) const FLIGHT_SCHEMA: &str = include_str!("../migrations/flight_0001_initial.sql");
+/// Flight audit chain, loaded from its native SQL artifact.
+pub(super) const FLIGHT_AUDIT: &str = include_str!("../migrations/flight_0002_audit.sql");
 /// Ordered migrations for the intent journal.
 pub(super) const INTENT_MIGRATIONS: &[(i64, &str)] = &[(1, INTENT_SCHEMA)];
 /// Ordered migrations for the flight journal.
-pub(super) const FLIGHT_MIGRATIONS: &[(i64, &str)] = &[(1, FLIGHT_SCHEMA)];
-/// Current schema generation for both adapter databases.
-pub(super) const SCHEMA_VERSION: i64 = 1;
+pub(super) const FLIGHT_MIGRATIONS: &[(i64, &str)] = &[(1, FLIGHT_SCHEMA), (2, FLIGHT_AUDIT)];
 /// `SQLite` application id for the intent journal.
 pub(super) const INTENT_APPLICATION_ID: i64 = 1_129_270_867;
 /// `SQLite` application id for the flight journal.
@@ -56,17 +56,27 @@ pub(super) fn identity(connection: &Connection) -> Result<(i64, i64), Error> {
     ))
 }
 
-/// Initialize a new database from `migration` or verify an existing one.
+/// Highest migration version declared for one database.
+pub(super) fn latest(migrations: &[(i64, &str)]) -> i64 {
+    migrations
+        .iter()
+        .map(|(version, _)| *version)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Initialize a new database from `migrations`, upgrade an older one, or verify it.
 ///
 /// # Errors
 ///
-/// Rejects foreign databases, failed durability settings or schema drift.
+/// Rejects foreign databases, future versions, failed durability settings or schema drift.
 pub(super) fn initialize(
     connection: &mut Connection,
     migrations: &[(i64, &str)],
     application_id: i64,
     recursive_triggers: bool,
 ) -> Result<(), Error> {
+    let expected = latest(migrations);
     let initial = identity(connection)?;
     if initial == (0, 0) {
         let objects: i64 = connection
@@ -75,7 +85,7 @@ pub(super) fn initialize(
         if objects != 0 {
             return Err(INVALID);
         }
-    } else if initial != (application_id, SCHEMA_VERSION) {
+    } else if initial.0 != application_id || initial.1 < 1 || initial.1 > expected {
         return Err(INVALID);
     }
     configure(connection, recursive_triggers)?;
@@ -102,26 +112,21 @@ pub(super) fn initialize(
         }
         tx.commit().map_err(|err| storage(&err))?;
     }
-    let latest: i64 = connection
+    let applied: i64 = connection
         .query_row(MIGRATION_LATEST, [], |row| row.get(0))
         .map_err(|err| storage(&err))?;
-    let known = migrations
-        .iter()
-        .map(|(version, _)| *version)
-        .max()
-        .unwrap_or(0);
-    if latest != known {
+    if applied != expected {
         return Err(INVALID);
     }
-    if identity(connection)? == (0, 0) {
+    if identity(connection)? != (application_id, expected) {
         connection
             .pragma_update(None, "application_id", application_id)
             .map_err(|err| storage(&err))?;
         connection
-            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .pragma_update(None, "user_version", expected)
             .map_err(|err| storage(&err))?;
     }
-    if identity(connection)? != (application_id, SCHEMA_VERSION) {
+    if identity(connection)? != (application_id, expected) {
         return Err(INVALID);
     }
     verify(connection, migrations)
@@ -224,8 +229,8 @@ mod tests {
     use rusqlite::Connection;
 
     use super::{
-        FLIGHT_MIGRATIONS, INTENT_APPLICATION_ID, INTENT_MIGRATIONS, MIGRATION_LEDGER, initialize,
-        verify,
+        FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, INTENT_APPLICATION_ID, INTENT_MIGRATIONS,
+        MIGRATION_LEDGER, initialize, latest, verify,
     };
 
     fn migrated(migrations: &[(i64, &str)]) -> Connection {
@@ -274,6 +279,30 @@ mod tests {
         };
         insert(SINGLE_STEP_MM_MAX).expect("policy limit");
         assert!(insert(SINGLE_STEP_MM_MAX.checked_add(1).expect("successor")).is_err());
+    }
+
+    #[test]
+    fn intent_and_flight_versions_are_independent() {
+        assert_eq!(latest(INTENT_MIGRATIONS), 1);
+        assert_eq!(latest(FLIGHT_MIGRATIONS), 2);
+        let dir = tempfile::tempdir().expect("dir");
+        let intent = dir.path().join("intent.db");
+        let mut db = Connection::open(&intent).expect("db");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true).expect("intent");
+        assert_eq!(
+            super::identity(&db).expect("identity"),
+            (INTENT_APPLICATION_ID, 1)
+        );
+        let flight = dir.path().join("flight.db");
+        let mut db = Connection::open(&flight).expect("db");
+        initialize(&mut db, FLIGHT_MIGRATIONS, FLIGHT_APPLICATION_ID, false).expect("flight");
+        assert_eq!(
+            super::identity(&db).expect("identity"),
+            (FLIGHT_APPLICATION_ID, 2)
+        );
+        let mut db = Connection::open(&intent).expect("db");
+        initialize(&mut db, INTENT_MIGRATIONS, INTENT_APPLICATION_ID, true)
+            .expect("intent still reopens at v1");
     }
 
     #[test]

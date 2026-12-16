@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use demo_adapter_memory::{MemoryDriver, SessionClock};
-use demo_adapter_sqlite::{Journal, Recovery, canonical_intent};
+use demo_adapter_sqlite::{AuditKey, Journal, Recovery, canonical_intent};
 use demo_core::{CommandId, Millimeters};
 use demo_engine_control::Engine;
 use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
@@ -71,7 +71,20 @@ pub fn execute(command: &ParsedCommand) -> ExitCode {
             ErrorKind::InvalidInput => ExitCode::from(2),
         };
     }
-    run_live_step(config, command, step_mm)
+    let audit_key = match RuntimeConfig::audit_key(command.audit_key_file.as_deref()) {
+        Ok(key) => key,
+        Err(err) => {
+            output::emit_error(
+                command.output,
+                err.code(),
+                "Auth",
+                err.message(),
+                err.remediation(),
+            );
+            return ExitCode::from(3);
+        }
+    };
+    run_live_step(config, command, step_mm, audit_key)
 }
 
 fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
@@ -99,13 +112,18 @@ fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn run_live_step(config: RuntimeConfig, command: &ParsedCommand, step_mm: Millimeters) -> ExitCode {
+fn run_live_step(
+    config: RuntimeConfig,
+    command: &ParsedCommand,
+    step_mm: Millimeters,
+    audit_key: Option<AuditKey>,
+) -> ExitCode {
     let Ok(command_id) = CommandId::try_new(command.journal.as_ref().map_or(1, |(_, id)| *id))
     else {
         return ExitCode::from(1);
     };
     let intent = canonical_intent(command_id, step_mm);
-    let outcome = match Session::open(config, command, intent) {
+    let outcome = match Session::open(config, command, intent, audit_key) {
         Ok(Some(mut session)) => session.run(intent),
         Ok(None) => Ok(0),
         Err(exit) => Err(exit),
@@ -133,6 +151,7 @@ impl<'a> Session<'a> {
         config: RuntimeConfig,
         command: &'a ParsedCommand,
         intent: demo_core::Intent,
+        audit_key: Option<AuditKey>,
     ) -> Result<Option<Self>, ExitCode> {
         let mut engine = Engine::new(config.engine);
         let driver = match prepare(config, command, intent) {
@@ -161,7 +180,7 @@ impl<'a> Session<'a> {
             );
             return Err(ExitCode::from(5));
         }
-        let recorder = Recorder::open(command, config, now)?;
+        let recorder = Recorder::open(command, config, now, audit_key)?;
         Ok(Some(Self {
             engine,
             driver,

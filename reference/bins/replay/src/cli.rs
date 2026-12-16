@@ -15,7 +15,7 @@ pub enum OutputFormat {
 }
 
 /// Parsed invocation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Invocation {
     /// Zero-I/O help or version text.
     Info(String),
@@ -49,6 +49,13 @@ pub fn build_command() -> Command {
                                 .value_name("DATABASE")
                                 .required(true)
                                 .help("Sealed SQLite flight journal"),
+                        )
+                        .arg(
+                            Arg::new("audit-key-file")
+                                .long("audit-key-file")
+                                .value_name("PATH")
+                                .required(true)
+                                .help("Path to a 0600 audit key file (32 bytes; never key material on argv)"),
                         )
                         .arg(
                             Arg::new("output")
@@ -114,6 +121,14 @@ pub fn parse(args: &[String]) -> Result<(Invocation, OutputFormat), Error> {
             "supply the sealed database path",
         )
     })?;
+    let audit_key_path = verify.get_one::<String>("audit-key-file").ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "CLI-03",
+            "missing `--audit-key-file`",
+            "supply the 0600 audit key file path",
+        )
+    })?;
     let output = if verify
         .get_one::<String>("output")
         .is_some_and(|format| format == "json")
@@ -122,7 +137,10 @@ pub fn parse(args: &[String]) -> Result<(Invocation, OutputFormat), Error> {
     } else {
         OutputFormat::Text
     };
-    Ok((Invocation::Verify(ReplayConfig::try_new(path)?), output))
+    Ok((
+        Invocation::Verify(ReplayConfig::try_new(path, audit_key_path)?),
+        output,
+    ))
 }
 
 pub fn requested_output_format(args: &[String]) -> OutputFormat {

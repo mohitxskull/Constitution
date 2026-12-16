@@ -49,6 +49,8 @@ pub struct ParsedCommand {
     pub journal: Option<(String, u64)>,
     /// Optional `SQLite` flight journal for exact replay.
     pub flight_path: Option<String>,
+    /// Path to a `0600` audit key file for the flight journal.
+    pub audit_key_file: Option<String>,
 }
 
 /// Top-level CLI invocation result.
@@ -126,8 +128,16 @@ fn build_actuator_subcommand() -> Command {
                 .arg(
                     Arg::new("flight-path")
                         .long("flight-path")
+                        .requires("audit-key-file")
                         .value_name("DATABASE")
                         .help("Record engine inputs and the final state in a new SQLite flight journal"),
+                )
+                .arg(
+                    Arg::new("audit-key-file")
+                        .long("audit-key-file")
+                        .requires("flight-path")
+                        .value_name("PATH")
+                        .help("Path to a 0600 audit key file for the flight journal (32 bytes; never key material on argv)"),
                 )
                 .arg(
                     Arg::new("dry-run")
@@ -249,6 +259,7 @@ fn parse_actuator(actuator_matches: &clap::ArgMatches) -> Result<Invocation, Err
             .cloned()
             .zip(step_matches.get_one::<u64>("command-id").copied()),
         flight_path: step_matches.get_one::<String>("flight-path").cloned(),
+        audit_key_file: step_matches.get_one::<String>("audit-key-file").cloned(),
     }))
 }
 

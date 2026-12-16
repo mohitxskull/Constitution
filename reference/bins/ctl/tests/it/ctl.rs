@@ -3,6 +3,28 @@
 use std::fs;
 use std::process::Command;
 
+fn write_key(
+    dir: &std::path::Path,
+    mode: u32,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let path = dir.join("audit.key");
+    fs::write(&path, [7_u8; 32])?;
+    set_mode(&path, mode)?;
+    Ok(path)
+}
+
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &std::path::Path, _mode: u32) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
 #[test]
 fn ctl_dry_run_json_emits_versioned_envelope_on_stdout() {
     let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
@@ -173,7 +195,35 @@ fn journal_preview_and_restart_preserve_original_effect() {
 }
 
 #[test]
-fn ctl_flight_path_seals_replayable_session() {
+fn ctl_flight_path_seals_replayable_session() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let key_path = write_key(dir.path(), 0o600)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args([
+            "actuator",
+            "step",
+            "--step-mm",
+            "10",
+            "--output",
+            "json",
+            "--flight-path",
+        ])
+        .arg(&path)
+        .arg("--audit-key-file")
+        .arg(&key_path)
+        .output()
+        .expect("demo-ctl executes");
+    assert!(output.status.success(), "{output:?}");
+    let key = demo_adapter_sqlite::AuditKey::from_file(&key_path)?;
+    let session = demo_adapter_sqlite::FlightLog::open(&path, &key)?;
+    assert_eq!(session.actions().len(), 3);
+    assert!(!session.sealed_state().is_empty());
+    Ok(())
+}
+
+#[test]
+fn ctl_flight_requires_audit_key_file() {
     let dir = tempfile::tempdir().expect("dir");
     let path = dir.path().join("flight.db");
     let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
@@ -189,8 +239,32 @@ fn ctl_flight_path_seals_replayable_session() {
         .arg(&path)
         .output()
         .expect("demo-ctl executes");
-    assert!(output.status.success(), "{output:?}");
-    let session = demo_adapter_sqlite::FlightLog::open(&path).expect("sealed journal");
-    assert_eq!(session.actions().len(), 3);
-    assert!(!session.sealed_state().is_empty());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn ctl_rejects_world_readable_audit_key_file_with_exit_3() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("flight.db");
+    let key_path = write_key(dir.path(), 0o644)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_demo-ctl"))
+        .args([
+            "actuator",
+            "step",
+            "--step-mm",
+            "10",
+            "--output",
+            "json",
+            "--flight-path",
+        ])
+        .arg(&path)
+        .arg("--audit-key-file")
+        .arg(&key_path)
+        .output()
+        .expect("demo-ctl executes");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    Ok(())
 }
