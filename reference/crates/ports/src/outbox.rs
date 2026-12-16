@@ -26,6 +26,13 @@ pub enum OutboundCommand {
     },
 }
 
+/// Maximum size of one outbound command in bytes (`[MEM-09]`).
+const OUTBOUND_COMMAND_BYTES_MAX: usize = 64;
+const _: () = assert!(
+    core::mem::size_of::<OutboundCommand>() <= OUTBOUND_COMMAND_BYTES_MAX,
+    "OutboundCommand exceeds its documented size budget"
+);
+
 /// Caller-owned pre-allocated effect buffer reused across engine ticks.
 #[derive(Debug)]
 pub struct Outbox {

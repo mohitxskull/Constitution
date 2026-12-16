@@ -22,3 +22,10 @@ pub enum InboundEvent {
     /// Periodic monotonic tick for watchdog and deadline evaluation.
     Tick,
 }
+
+/// Maximum size of one inbound event in bytes (`[MEM-09]`).
+const INBOUND_EVENT_BYTES_MAX: usize = 64;
+const _: () = assert!(
+    core::mem::size_of::<InboundEvent>() <= INBOUND_EVENT_BYTES_MAX,
+    "InboundEvent exceeds its documented size budget"
+);

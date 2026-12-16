@@ -3,6 +3,8 @@
 //! # Resource Budget
 //!
 //! Pre-allocated [`Outbox`] buffers reuse capacity across ticks with zero per-step heap growth.
+//! Outbox overflow is reject-at-ingress: a full buffer returns `Transient` without changing its
+//! prefix, and drained batches are bounded ([MEM-10]).
 //!
 //! # Threat Model
 //!

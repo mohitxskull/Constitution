@@ -26,6 +26,13 @@ pub struct Error {
     detail: u64,
 }
 
+/// Maximum size of one engine error in bytes (`[MEM-09]`).
+const ERROR_BYTES_MAX: usize = 16;
+const _: () = assert!(
+    core::mem::size_of::<Error>() <= ERROR_BYTES_MAX,
+    "engine Error exceeds its documented size budget"
+);
+
 impl Error {
     /// Construct a typed engine error.
     #[must_use]
