@@ -5,8 +5,13 @@ use std::path::Path;
 
 use super::{
     artifacts, check_agents_pointer, check_closed_root, check_constitution_version,
-    check_fixtures_manifest, check_readme_budget, manifest, root, source,
+    check_fixtures_manifest, check_readme_budget, root, source,
 };
+
+mod build;
+mod constants;
+mod manifest;
+mod traceability;
 
 #[test]
 fn needle_mod_rs_rejected() {
@@ -150,21 +155,6 @@ fn needle_silent_result_discards_and_non_exhaustive_rejected() {
     }
 }
 
-#[test]
-fn needle_missing_manifest_description_rejected() {
-    let dir = scratch_dir("missing_desc");
-    let manifest_path = dir.join("Cargo.toml");
-    fs::write(
-        &manifest_path,
-        "[package]\nname = \"demo\"\nreadme = false\n",
-    )
-    .expect("write manifest");
-    let err =
-        manifest::check_member_manifest(&manifest_path).expect_err("missing description must fail");
-    assert_eq!(err.rule_id(), "ARCH-08");
-    fs::remove_dir_all(&dir).expect("cleanup");
-}
-
 fn write_manifest(directory: &Path) {
     let output = std::process::Command::new("sha256sum")
         .arg("config.json")
@@ -264,100 +254,6 @@ fn fixture_line_requires_single_portable_filename_and_hex_digest() {
 }
 
 #[test]
-fn manifest_target_specific_core_dependency_rejected() {
-    let root = scratch_dir("target_dep");
-    fs::create_dir_all(root.join("crates/core")).expect("core");
-    fs::write(root.join("Cargo.toml"), "[workspace]").expect("workspace");
-    fs::write(root.join("crates/core/Cargo.toml"), "[package]\nname = 'demo-core'\ndescription = 'core'\nreadme = false\n[target.'cfg(windows)'.dependencies.other]\nversion = '1'").expect("manifest");
-    let error = manifest::check_edges(&root, &root.join("crates/core"), &toml::Table::new())
-        .expect_err("target dependency");
-    assert_eq!(error.rule_id(), "ARCH-01");
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-const SAMPLE_PACKAGE: &str = "[package]\nname='sample'\ndescription='example'\nreadme=false\n";
-
-#[test]
-fn manifest_inherited_alias_uses_actual_path() {
-    let root = scratch_dir("inherited_alias").canonicalize().expect("root");
-    let member = root.join("crates/engine-sample");
-    fs::create_dir_all(&member).expect("engine");
-    fs::write(
-        member.join("Cargo.toml"),
-        format!("{SAMPLE_PACKAGE}[dependencies]\ntrusted-core.workspace=true"),
-    )
-    .expect("manifest");
-    for target in ["core", "adapter-memory"] {
-        let path = root.join("crates").join(target);
-        fs::create_dir_all(&path).expect("target");
-        let workspace = format!("[workspace.dependencies]\ntrusted-core={{package='demo-{target}',path='crates/{target}'}}").parse().expect("workspace");
-        let edges = manifest::check_edges(&root, &member, &workspace);
-        if target == "core" {
-            assert!(edges.expect("allowed").contains(&path));
-        } else {
-            assert_eq!(edges.expect_err("adapter").rule_id(), "ARCH-02");
-        }
-    }
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
-fn manifest_comments_and_dev_edges_do_not_establish_production_use() {
-    let root = scratch_dir("dev_only");
-    fs::write(
-        root.join("Cargo.toml"),
-        format!("{SAMPLE_PACKAGE}# demo-core\n[dev-dependencies]\ndemo-core={{path='../core'}}"),
-    )
-    .expect("manifest");
-    assert!(
-        manifest::check_edges(&root, &root, &toml::Table::new())
-            .expect("edges")
-            .is_empty()
-    );
-    fs::write(
-        root.join("Cargo.toml"),
-        SAMPLE_PACKAGE.replace("readme=false", "# readme = false"),
-    )
-    .expect("manifest");
-    assert_eq!(
-        manifest::check_member_manifest(&root.join("Cargo.toml"))
-            .expect_err("comment")
-            .rule_id(),
-        "ARCH-08"
-    );
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
-fn manifest_layer_allowlists_reject_misleading_names() {
-    let root = scratch_dir("false_identity").canonicalize().expect("root");
-    fs::create_dir_all(root.join("crates/engine-x")).expect("engine");
-    for (member, dep, rule) in [
-        ("crates/ports", "fake-core='1'", "ARCH-02"),
-        (
-            "crates/adapter-x",
-            "alias={path='../engine-x',package='demo-engine-x'}",
-            "ARCH-04",
-        ),
-        ("xtask", "toml={package='other',version='1'}", "ARCH-06"),
-        ("xtask", "toml={git='example'}", "ARCH-06"),
-        ("bins/ctl", "tool={path='../../xtask'}", "ARCH-05"),
-    ] {
-        let path = root.join(member);
-        fs::create_dir_all(&path).expect("member");
-        fs::write(
-            path.join("Cargo.toml"),
-            format!("{SAMPLE_PACKAGE}[dependencies]\n{dep}"),
-        )
-        .expect("manifest");
-        let err =
-            manifest::check_edges(&root, &path, &toml::Table::new()).expect_err("invalid edge");
-        assert_eq!(err.rule_id(), rule);
-    }
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
 fn resolved_graph_checks_longest_chain_even_with_shortcut() {
     let root = Path::new("workspace");
     let bin = root.join("bins/ctl");
@@ -371,10 +267,10 @@ fn resolved_graph_checks_longest_chain_even_with_shortcut() {
         (ports, [core.clone()].into()),
         (core.clone(), std::collections::BTreeSet::new()),
     ]);
-    super::graph::compare(root, &graph, &graph).expect("four crates");
+    super::manifest::compare(root, &graph, &graph).expect("four crates");
     graph.insert(extra.clone(), std::collections::BTreeSet::new());
     graph.insert(core, [extra].into());
-    let err = super::graph::compare(root, &graph, &graph).expect_err("five crates");
+    let err = super::manifest::compare(root, &graph, &graph).expect_err("five crates");
     assert_eq!(err.rule_id(), "ARCH-10");
 }
 
@@ -390,14 +286,15 @@ fn resolved_graph_requires_exact_members_and_production_reachability() {
     ]);
     let mut actual = declared.clone();
     actual.remove(&core);
-    let mismatch = super::graph::compare(root, &declared, &actual).expect_err("missing member");
+    let mismatch = super::manifest::compare(root, &declared, &actual).expect_err("missing member");
     assert_eq!(mismatch.rule_id(), "ARCH-06");
     actual.insert(core, std::collections::BTreeSet::new());
     actual.insert(bin.clone(), std::collections::BTreeSet::new());
-    let mismatch = super::graph::compare(root, &declared, &actual).expect_err("missing edge");
+    let mismatch = super::manifest::compare(root, &declared, &actual).expect_err("missing edge");
     assert_eq!(mismatch.rule_id(), "ARCH-06");
     declared.insert(bin, std::collections::BTreeSet::new());
-    let orphan = super::graph::compare(root, &declared, &actual).expect_err("test-only consumer");
+    let orphan =
+        super::manifest::compare(root, &declared, &actual).expect_err("test-only consumer");
     assert_eq!(orphan.rule_id(), "ARCH-05");
 }
 
@@ -613,6 +510,63 @@ fn inline_test_budget_ends_at_its_own_closing_brace() {
 }
 
 #[test]
+fn cfg_predicate_test_detection_covers_combinators() {
+    use syn::parse::Parser as _;
+    let attribute = |text: &str| {
+        syn::Attribute::parse_outer
+            .parse_str(text)
+            .expect("attribute")
+            .pop()
+            .expect("one attribute")
+    };
+    for text in [
+        "#[cfg(test)]",
+        "#[cfg( all( test, unix ) )]",
+        "#[cfg(any(test, unix))]",
+        "#[cfg(all(unix, any(test, feature = \"sim\")))]",
+    ] {
+        assert!(source::enables_test(&attribute(text)), "{text}");
+    }
+    for text in [
+        "#[cfg(not(test))]",
+        "#[cfg(all(not(test), unix))]",
+        "#[cfg(not(any(test, unix)))]",
+        "#[cfg(any())]",
+        "#[cfg(unix)]",
+        "#[cfg(feature = \"sim\")]",
+        "#[cfg(target_os = \"linux\")]",
+    ] {
+        assert!(!source::enables_test(&attribute(text)), "{text}");
+    }
+}
+
+#[test]
+fn inline_test_budget_covers_cfg_predicates() {
+    let path = Path::new("crates/core/src/example.rs");
+    let module = |predicate: &str, count: usize| {
+        format!(
+            "#[cfg({predicate})] mod checks {{\n{}\n}}\n",
+            "const _: u8 = 0;\n".repeat(count)
+        )
+    };
+    for predicate in ["test", "all(test, unix)", "any(test, unix)"] {
+        let err = source::check_rust_source(path, &module(predicate, 149))
+            .expect_err("test-gated module over budget");
+        assert_eq!(err.rule_id(), "BUD-01", "{predicate}");
+    }
+    for predicate in ["not(test)", "unix"] {
+        source::check_rust_source(path, &module(predicate, 149))
+            .expect("production-gated module has no inline test budget");
+    }
+    // Features are legal in `bins/*`, so a feature-gated module there stays production-gated.
+    source::check_rust_source(
+        Path::new("bins/ctl/src/example.rs"),
+        &module("feature = \"sim\"", 149),
+    )
+    .expect("production-gated module has no inline test budget");
+}
+
+#[test]
 fn tokei_checks_coverage_and_nested_comment_classification() {
     let root = scratch_dir("tokei");
     for name in ["bins", "crates", "xtask/src"] {
@@ -652,77 +606,6 @@ fn needle_dangling_constitution_reference_rejected() {
     )
     .expect("write constitution");
     root::check_constitution_integrity(&dir).expect("resolved references");
-    fs::remove_dir_all(dir).expect("cleanup");
-}
-
-#[test]
-fn needle_untraced_invariant_or_hazard_rejected() {
-    let dir = scratch_dir("traceability");
-    let member = dir.join("crates/demo/src");
-    fs::create_dir_all(&member).expect("src");
-    let path = member.join("lib.rs");
-    let header = "//! # Invariants\n//!\n//! - [INV-DEMO-01] bounded.\n";
-    let traced = format!("{header}\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {{}}\n");
-    let uncontrolled = "//! # Invariants\n//!\n//! - [INV-DEMO-01] bounded.\n//! - [HAZ-DEMO-01] loss without control.\n\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {}\n\n/// [HAZ-DEMO-01]\n#[test]\nfn loss() {}\n";
-    let controlled = uncontrolled.replace("loss without control", "loss; control [INV-DEMO-01]");
-    fs::write(&path, header).expect("source");
-    let err = super::traceability::check(std::slice::from_ref(&path)).expect_err("untraced");
-    assert_eq!(err.rule_id(), "DOC-03");
-    fs::write(&path, &traced).expect("source");
-    super::traceability::check(std::slice::from_ref(&path)).expect("traced");
-    fs::write(&path, uncontrolled).expect("source");
-    let err =
-        super::traceability::check(std::slice::from_ref(&path)).expect_err("uncontrolled hazard");
-    assert_eq!(err.rule_id(), "DOC-03");
-    fs::write(&path, controlled).expect("source");
-    super::traceability::check(&[path]).expect("controlled hazard");
-    fs::remove_dir_all(dir).expect("cleanup");
-}
-
-#[test]
-fn needle_test_sources_do_not_declare_invariants() {
-    let dir = scratch_dir("traceability_test_source");
-    let production = dir.join("crates/demo/src/state.rs");
-    fs::create_dir_all(production.parent().expect("src")).expect("src");
-    let header = "//! [INV-FAKE-01] test-only.\n\n/// [INV-FAKE-01]\n#[test]\nfn cites() {}\n";
-    for path in [
-        dir.join("crates/demo/tests/it.rs"),
-        dir.join("crates/demo/src/state/tests.rs"),
-    ] {
-        fs::create_dir_all(path.parent().expect("tests")).expect("test dirs");
-        fs::write(&path, header).expect("test source");
-        let err = super::traceability::check(std::slice::from_ref(&path))
-            .expect_err("test source cannot declare");
-        assert_eq!(err.rule_id(), "DOC-03");
-    }
-    fs::write(
-        &production,
-        "//! [INV-DEMO-01] production.\n\n/// [INV-DEMO-01]\n#[test]\nfn bounded() {}\n",
-    )
-    .expect("production");
-    fs::write(
-        dir.join("crates/demo/tests/it.rs"),
-        "/// [INV-DEMO-01]\n#[test]\nfn cites() {}\n",
-    )
-    .expect("test source");
-    super::traceability::check(&[production, dir.join("crates/demo/tests/it.rs")])
-        .expect("production declaration with test citation");
-    fs::remove_dir_all(dir).expect("cleanup");
-}
-
-#[test]
-fn needle_cfg_test_module_does_not_declare_invariants() {
-    let dir = scratch_dir("traceability_cfg_test");
-    fs::create_dir_all(dir.join("crates/demo/src")).expect("src");
-    let path = dir.join("crates/demo/src/state.rs");
-    let fake = "#[cfg(test)]\nmod tests {\n    //! [INV-FAKE-02] test-only.\n\n    /// [INV-FAKE-02]\n    #[test]\n    fn fake() {}\n}\n";
-    fs::write(&path, fake).expect("source");
-    let err = super::traceability::check(std::slice::from_ref(&path))
-        .expect_err("cfg(test) cannot declare");
-    assert_eq!(err.rule_id(), "DOC-03");
-    let after = "#[cfg(test)]\nmod tests {\n    /// [INV-AFTER-01]\n    #[test]\n    fn cites() {}\n}\n\nmod production {\n    //! [INV-AFTER-01] declared after the test module.\n}\n";
-    fs::write(&path, after).expect("source");
-    super::traceability::check(std::slice::from_ref(&path)).expect("context leaves the module");
     fs::remove_dir_all(dir).expect("cleanup");
 }
 
@@ -827,4 +710,61 @@ fn needle_binary_native_artifact_rejected() {
     let err = artifacts::check_native_artifacts(&dir).expect_err("binary artifact");
     assert_eq!(err.rule_id(), "MOD-08");
     fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn needle_feature_gates_rejected_in_synchronous_layers() {
+    for path in [
+        Path::new("crates/core/src/a.rs"),
+        Path::new("crates/ports/src/a.rs"),
+        Path::new("crates/engine-control/src/step.rs"),
+    ] {
+        for code in [
+            "#[cfg(feature = \"sim\")]\nfn f() {}\n",
+            "#[cfg(any(unix, feature = \"live-io\"))]\nfn f() {}\n",
+            "#[cfg_attr(feature = \"sim\", allow(dead_code))]\nfn f() {}\n",
+        ] {
+            let err = source::check_rust_source(path, code).expect_err("feature gate");
+            assert_eq!(err.rule_id(), "ARCH-09", "{code}");
+        }
+    }
+    for path in [
+        Path::new("crates/adapter-memory/src/driver.rs"),
+        Path::new("bins/ctl/src/main.rs"),
+        Path::new("crates/test-support/src/simulation.rs"),
+    ] {
+        source::check_rust_source(path, "#[cfg(feature = \"sim\")]\nfn f() {}\n")
+            .expect("features stay outside L0/L1/L2b");
+    }
+}
+
+#[test]
+fn needle_async_and_noop_trait_defaults_rejected() {
+    for path in [
+        Path::new("crates/core/src/a.rs"),
+        Path::new("crates/ports/src/store.rs"),
+        Path::new("crates/engine-control/src/step.rs"),
+    ] {
+        for code in [
+            "async fn f() {}\n",
+            "struct S; impl S { async fn f(&self) {} }\n",
+            "trait T { async fn f(&self); }\n",
+        ] {
+            let err = source::check_rust_source(path, code).expect_err("async in L0/L1/L2b");
+            assert_eq!(err.rule_id(), "SAFE-13", "{code}");
+        }
+        let err = source::check_rust_source(path, "trait T { fn f(&self) {} }\n")
+            .expect_err("no-op default method");
+        assert_eq!(err.rule_id(), "SAFE-13");
+    }
+    source::check_rust_source(
+        Path::new("crates/adapter-memory/src/driver.rs"),
+        "struct S; impl S { async fn f(&self) {} }\n",
+    )
+    .expect("async belongs to L2a");
+    source::check_rust_source(
+        Path::new("crates/ports/src/store.rs"),
+        "trait T { fn f(&self); fn g(&self) -> bool { true } }\n",
+    )
+    .expect("required and meaningful default methods");
 }

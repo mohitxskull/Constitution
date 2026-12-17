@@ -6,8 +6,10 @@
 //!
 //! - `last_time` and `lease`: the monotonic observation time and the half-open watchdog grant.
 //! - `halted`: the latched `EmergencyHalt` interlock.
-//! - one [`ModelCommand`] per known command id with its immutable [`Intent`] and a coarse
-//!   [`Phase`] following the documented lifecycle matrix in `demo_core::command`.
+//! - one [`ModelCommand`] per live command id with its immutable [`Intent`] and a coarse
+//!   [`Phase`] following the documented lifecycle matrix in `demo_core::command`. A terminal
+//!   confirmation reclaims the entry, mirroring the engine's arena release, so the map size
+//!   bounds concurrent commands rather than lifetime submissions.
 //! - `outbox`: the exact expected effect prefix, so rollback is observable.
 //!
 //! It never inspects engine internals and never re-derives arena or index mechanics.
@@ -216,8 +218,6 @@ enum Phase {
     Dispatched,
     /// Bus outcome unknown; reconciliation required.
     Ambiguous,
-    /// Terminal sealed state.
-    Completed,
 }
 
 /// One command as the model knows it.
@@ -235,6 +235,8 @@ struct Model {
     halted: bool,
     commands: BTreeMap<u64, ModelCommand>,
     outbox: Vec<OutboundCommand>,
+    /// Rotating position in the ordered command map for bounded tick reconciliation.
+    tick_cursor: u32,
 }
 
 impl Model {
@@ -246,6 +248,7 @@ impl Model {
             halted: false,
             commands: BTreeMap::new(),
             outbox: Vec::new(),
+            tick_cursor: 0,
         }
     }
 
@@ -336,7 +339,7 @@ fn has_outbox_room(model: &Model) -> bool {
 
 /// Predict the outcome of one resolved event from the model alone.
 fn expected_step(
-    model: &Model,
+    model: &mut Model,
     event: Resolved,
     ordered: bool,
     now: MonotonicNanos,
@@ -419,21 +422,60 @@ fn expected_timed_out(model: &Model, command_id: CommandId) -> Expectation {
     }
 }
 
-fn expected_tick(model: &Model, now: MonotonicNanos) -> Expectation {
-    let mut effects: Vec<OutboundCommand> = model
-        .commands
-        .iter()
-        .filter(|(_, command)| command.phase == Phase::Ambiguous)
-        .map(|(command_id, _)| OutboundCommand::ReconcileExternal {
-            command_id: command_id_of(*command_id),
-        })
-        .collect();
-    if !model.halted {
-        effects.push(OutboundCommand::RenewWatchdog { now_mono_ns: now });
-    }
-    if model.outbox.len().saturating_add(effects.len()) > OUTBOX_CAPACITY {
+/// Predict one tick: renewal first, then a bounded rotating slice of reconciliation queries.
+///
+/// Mirrors the engine pacing contract: the watchdog renewal is reserved before any query, and
+/// only entries examined by an accepted tick advance the model cursor.
+fn expected_tick(model: &mut Model, now: MonotonicNanos) -> Expectation {
+    let entry_count = u32::try_from(model.commands.len()).unwrap_or(u32::MAX);
+    let start = if entry_count == 0 {
+        0
+    } else {
+        model.tick_cursor.checked_rem(entry_count).unwrap_or(0)
+    };
+    let available =
+        u32::try_from(OUTBOX_CAPACITY.saturating_sub(model.outbox.len())).unwrap_or(u32::MAX);
+    let renewal = (!model.halted).then_some(OutboundCommand::RenewWatchdog { now_mono_ns: now });
+    let reserved = u32::from(renewal.is_some());
+    if reserved > available {
         return Expectation::Reject(ErrorKind::OutboxFull);
     }
+    let budget = available.saturating_sub(reserved);
+    let mut effects: Vec<OutboundCommand> = Vec::new();
+    if let Some(renewal) = renewal {
+        effects.push(renewal);
+    }
+    let mut index = start;
+    let mut emitted = 0_u32;
+    let ordered = model
+        .commands
+        .keys()
+        .copied()
+        .cycle()
+        .skip(usize::try_from(start).unwrap_or(0))
+        .take(usize::try_from(entry_count).unwrap_or(0));
+    for command_id in ordered {
+        if emitted >= budget {
+            break;
+        }
+        let last = entry_count.saturating_sub(1);
+        index = if index >= last {
+            0
+        } else {
+            index.saturating_add(1)
+        };
+        if model
+            .commands
+            .get(&command_id)
+            .is_some_and(|command| command.phase == Phase::Ambiguous)
+        {
+            emitted = emitted.saturating_add(1);
+            effects.push(OutboundCommand::ReconcileExternal {
+                command_id: command_id_of(command_id),
+            });
+        }
+    }
+    model.tick_cursor = index;
     Expectation::Accept(effects)
 }
 
@@ -476,11 +518,8 @@ fn apply_step(
             command.phase = Phase::Durable;
         }
         Resolved::Confirmed(command_id) => {
-            let command = model
-                .commands
-                .get_mut(&command_id.as_u64())
-                .expect("accepted confirmation tracks its command");
-            command.phase = Phase::Completed;
+            let sealed = model.commands.remove(&command_id.as_u64());
+            assert!(sealed.is_some(), "accepted confirmation tracks its command");
         }
         Resolved::TimedOut(command_id) => {
             let command = model
@@ -663,11 +702,12 @@ fn shift_strategy() -> impl Strategy<Value = Shift> {
     .prop_map(|(regress, delta_ns)| Shift { regress, delta_ns })
 }
 
-/// Bounded command ids, biased to the first and last slot.
+/// Command ids across and beyond the slot bound, biased to the first and last slot.
 fn command_id_strategy() -> impl Strategy<Value = u64> {
     prop_oneof![
         1 => Just(1_u64),
         1 => Just(u64::from(SLOTS_MAX)),
+        2 => u64::from(SLOTS_MAX).saturating_add(1)..=u64::from(SLOTS_MAX).saturating_mul(2),
         4 => 1_u64..=u64::from(SLOTS_MAX),
     ]
 }
@@ -720,6 +760,35 @@ fn intent_strategy() -> impl Strategy<Value = (u64, IntentSource, u32, u8)> {
         step_strategy(),
         any::<u8>(),
     )
+}
+
+/// Build a bounded intent for one command id.
+fn intent_of(command_id: u64, step_mm: u32) -> Intent {
+    Intent {
+        command_id: command_id_of(command_id),
+        step_mm: Millimeters::try_new(step_mm).expect("generator stays within the travel bound"),
+        command_hash: Digest::new([0; 32]),
+    }
+}
+
+/// The arena-exhaustion oracle branch is reachable once ids extend past `SLOTS_MAX`.
+#[test]
+fn submit_beyond_slot_capacity_predicts_domain_rejection() {
+    let mut model = Model::armed(ARMED_AT_NS, LEASE_NS_MAX);
+    for raw in 1..=u64::from(SLOTS_MAX) {
+        model.commands.insert(
+            raw,
+            ModelCommand {
+                intent: intent_of(raw, 1),
+                phase: Phase::Durable,
+            },
+        );
+    }
+    let overflow = intent_of(u64::from(SLOTS_MAX).saturating_add(1), 1);
+    assert_eq!(
+        expected_submit(&model, overflow),
+        Expectation::Reject(ErrorKind::Domain)
+    );
 }
 
 /// One bounded action.

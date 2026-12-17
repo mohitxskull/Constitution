@@ -22,6 +22,24 @@ fn environment_accessor(name: &syn::Ident) -> bool {
         .any(|accessor| name == accessor)
 }
 
+/// Whether `path` belongs to a `crates/<folder>` member whose folder satisfies `accepted`.
+pub(super) fn in_crate(path: &Path, accepted: fn(&str) -> bool) -> bool {
+    path.parent().is_some_and(|dir| {
+        dir.ancestors().any(|parent| {
+            parent.parent().is_some_and(|p| p.ends_with("crates"))
+                && parent
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(accepted)
+        })
+    })
+}
+
+/// `L0 core` and `L2b engine-*`: the deterministic domain layers.
+fn domain_crate(name: &str) -> bool {
+    name == "core" || name.starts_with("engine-")
+}
+
 pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
     let file = syn::parse_file(content).map_err(|err| {
         Error::gate(
@@ -30,17 +48,10 @@ pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
             "fix Rust syntax or update the pinned parser for this edition",
         )
     })?;
+    super::checks::check_layers(path, &file)?;
     let mut rules = Rules {
         path,
-        domain: path.parent().is_some_and(|dir| {
-            dir.ancestors().any(|parent| {
-                parent.parent().is_some_and(|p| p.ends_with("crates"))
-                    && parent
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|name| name == "core" || name.starts_with("engine-"))
-            })
-        }),
+        domain: in_crate(path, domain_crate),
         binary: path.components().any(|part| part.as_os_str() == "bins"),
         depth: 0,
         error: None,
@@ -351,12 +362,7 @@ impl<'ast> Visit<'ast> for Rules<'_> {
 
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         if let Some((braces, items)) = &node.content {
-            if node.attrs.iter().any(|attr| {
-                attr.path().is_ident("cfg")
-                    && attr
-                        .parse_args::<syn::Ident>()
-                        .is_ok_and(|name| name == "test")
-            }) {
+            if node.attrs.iter().any(super::source::enables_test) {
                 match super::budget::inline_lines(braces) {
                     Ok(count) if count <= 150 => {}
                     Err(err) => self.reject(

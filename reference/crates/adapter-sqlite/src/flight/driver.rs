@@ -7,7 +7,7 @@ use demo_ports::Error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::{ALREADY_SEALED, INVALID, UNANCHORED, UNSEALED, WITNESS_BEHIND, storage};
-use crate::schema::{self, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS};
+use crate::schema::{self, DatabaseKind, FLIGHT_APPLICATION_ID, FLIGHT_MIGRATIONS, InitMode};
 
 use super::audit::{self, AuditKey};
 use super::codec::{FlightAction, decode_action, encode_action};
@@ -16,7 +16,7 @@ use super::witness::CheckpointWitness;
 /// Record the fixed bounds of a new flight session.
 const SESSION_INSERT: &str = include_str!("../../sql/flight_session_insert.sql");
 /// Append one encoded flight action.
-const ACTION_INSERT: &str = include_str!("../../sql/flight_action_insert.sql");
+pub(super) const ACTION_INSERT: &str = include_str!("../../sql/flight_action_insert.sql");
 /// Seal a session with its canonical final state.
 const SEAL_INSERT: &str = include_str!("../../sql/flight_seal_insert.sql");
 /// Read the sealed canonical state.
@@ -139,6 +139,7 @@ impl FlightLog {
         Self::create_inner(path, config, Some(Box::new(witness)))
     }
 
+    /// Schema initialization, the session row and its identity pragmas commit together.
     fn create_inner(
         path: &Path,
         config: FlightConfig,
@@ -151,25 +152,28 @@ impl FlightLog {
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(|err| storage(&err))?;
-        if schema::identity(&connection)? != (0, 0) {
-            return Err(INVALID);
-        }
-        schema::initialize(
-            &mut connection,
+        schema::prepare(
+            &connection,
             FLIGHT_MIGRATIONS,
             FLIGHT_APPLICATION_ID,
             false,
+            InitMode::Create,
         )?;
-        connection
-            .execute(
-                SESSION_INSERT,
-                params![
-                    wide(u64::from(config.active_slots_max)),
-                    wide(config.watchdog_lease_ns_max),
-                    wide(config.armed_at.as_u64())
-                ],
-            )
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| storage(&err))?;
+        schema::migrate(&tx, FLIGHT_MIGRATIONS, FLIGHT_APPLICATION_ID)?;
+        tx.execute(
+            SESSION_INSERT,
+            params![
+                wide(u64::from(config.active_slots_max)),
+                wide(config.watchdog_lease_ns_max),
+                wide(config.armed_at.as_u64())
+            ],
+        )
+        .map_err(|err| storage(&err))?;
+        tx.commit().map_err(|err| storage(&err))?;
+        schema::complete(&connection, FLIGHT_MIGRATIONS, FLIGHT_APPLICATION_ID)?;
         Ok(Self {
             connection,
             witness,
@@ -208,10 +212,11 @@ impl FlightLog {
                 .connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|err| storage(&err))?;
+            let genesis = genesis(read_config(&tx)?);
             tx.execute(ACTION_INSERT, [payload.as_slice()])
                 .map_err(|err| terminal(&err))?;
             let sequence = tx.last_insert_rowid();
-            let checkpoint = audit::append_action(&tx, sequence, &payload, key)?;
+            let checkpoint = audit::append_action(&tx, sequence, &payload, &genesis, key)?;
             tx.commit().map_err(|err| storage(&err))?;
             checkpoint
         };
@@ -241,14 +246,11 @@ impl FlightLog {
                 .connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|err| storage(&err))?;
-            let sealed: Option<Vec<u8>> = tx
-                .query_row(SEAL_SELECT, [], |row| row.get(0))
-                .optional()
-                .map_err(|err| storage(&err))?;
-            if sealed.is_some() {
+            let genesis = genesis(read_config(&tx)?);
+            if read_sealed(&tx)?.is_some() {
                 return Err(ALREADY_SEALED);
             }
-            let checkpoint = audit::append_seal(&tx, state, key)?;
+            let checkpoint = audit::append_seal(&tx, state, &genesis, key)?;
             tx.execute(SEAL_INSERT, [state])
                 .map_err(|err| terminal(&err))?;
             tx.commit().map_err(|err| storage(&err))?;
@@ -257,10 +259,12 @@ impl FlightLog {
         anchor(&mut self.witness, &checkpoint)
     }
 
-    /// Verify and read one sealed journal, applying forward migrations first.
+    /// Verify and read one sealed journal without writing to it.
     ///
-    /// No external witness is consulted: checkpoints are verified only against
-    /// their local HMACs. See [`FlightLog::open_with_witness`] for anchoring.
+    /// The database must already be current; forward migrations belong to
+    /// [`Migrator::upgrade`](crate::Migrator::upgrade). No external witness is
+    /// consulted: checkpoints are verified only against their local HMACs. See
+    /// [`FlightLog::open_with_witness`] for anchoring.
     ///
     /// # Errors
     ///
@@ -294,26 +298,18 @@ impl FlightLog {
     ) -> Result<FlightSession, Error> {
         let mut connection = Connection::open_with_flags(
             path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(|err| storage(&err))?;
-        schema::initialize(
-            &mut connection,
-            FLIGHT_MIGRATIONS,
-            FLIGHT_APPLICATION_ID,
-            false,
-        )?;
-        connection
-            .pragma_update(None, "query_only", true)
+        schema::prepare_read_only(&connection, false)?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(|err| storage(&err))?;
-        let config = read_config(&connection)?;
-        let actions = read_actions(&connection)?;
-        let sealed_state: Option<Vec<u8>> = connection
-            .query_row(SEAL_SELECT, [], |row| row.get(0))
-            .optional()
-            .map_err(|err| storage(&err))?;
-        let sealed_state = sealed_state.ok_or(UNSEALED)?;
-        let checkpoints = audit::verify(&connection, &actions, &sealed_state, key)?;
+        schema::verify_current(&tx, DatabaseKind::Flight)?;
+        let config = read_config(&tx)?;
+        let actions = read_actions(&tx)?;
+        let sealed_state = read_sealed(&tx)?.ok_or(UNSEALED)?;
+        let checkpoints = audit::verify(&tx, &actions, Some(&sealed_state), &genesis(config), key)?;
         if let Some(witness) = witness {
             compare_witness(checkpoints.last().ok_or(INVALID)?, witness)?;
         }
@@ -329,36 +325,112 @@ impl FlightLog {
     /// Existing witness records are never rewritten. Returns the number of
     /// records appended. A witness that is ahead of the database or diverges
     /// from every checkpoint is rejected; `key` authenticates checkpoint MACs.
+    /// The complete audit chain is verified before the witness is touched.
     ///
     /// # Errors
     ///
-    /// Returns [`Error`] if the witness diverges or an append fails.
+    /// Returns [`Error`] if the chain or witness diverges or an append fails.
     pub fn reconcile_witness<W: CheckpointWitness>(
         &mut self,
         witness: &mut W,
         key: &AuditKey,
     ) -> Result<u32, Error> {
-        let checkpoints = audit::checkpoints(&self.connection, key)?;
-        let start = match witness.latest()? {
-            None => 0,
-            Some(record) => {
-                let mut matched = None;
-                for (index, checkpoint) in checkpoints.iter().enumerate() {
-                    if checkpoint.matches(&record)? {
-                        matched = Some(index.checked_add(1).ok_or(INVALID)?);
-                        break;
-                    }
-                }
-                matched.ok_or(INVALID)?
-            }
-        };
-        let mut anchored = 0_u32;
-        for checkpoint in checkpoints.iter().skip(start) {
-            witness.anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)?;
-            anchored = anchored.checked_add(1).ok_or(INVALID)?;
-        }
-        Ok(anchored)
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|err| storage(&err))?;
+        let checkpoints = verified_checkpoints(&tx, key)?;
+        tx.rollback().map_err(|err| storage(&err))?;
+        reconcile_checkpoints(&checkpoints, witness)
     }
+
+    /// Reopen an existing journal by path and reconcile its witness after a crash.
+    ///
+    /// This is the recovery entry point for a process that no longer holds the
+    /// original [`FlightLog`]: it opens read-only, verifies the complete audit
+    /// chain (entries, checkpoint placement and MACs), and only then appends
+    /// missing witness records.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] if the journal is not current, the chain fails
+    /// verification, the witness diverges, or an append fails.
+    pub fn reconcile<W: CheckpointWitness>(
+        path: &Path,
+        witness: &mut W,
+        key: &AuditKey,
+    ) -> Result<u32, Error> {
+        let mut connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(|err| storage(&err))?;
+        schema::prepare_read_only(&connection, false)?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|err| storage(&err))?;
+        schema::verify_current(&tx, DatabaseKind::Flight)?;
+        let checkpoints = verified_checkpoints(&tx, key)?;
+        tx.rollback().map_err(|err| storage(&err))?;
+        reconcile_checkpoints(&checkpoints, witness)
+    }
+}
+
+/// Verify the unkeyed audit-chain structure of one flight database ([STOR-07]).
+pub(crate) fn verify_links(connection: &Connection) -> Result<(), Error> {
+    let actions = read_actions(connection)?;
+    let sealed_state = read_sealed(connection)?;
+    let root = read_bounds(connection)?.map(genesis);
+    audit::verify_links(connection, &actions, sealed_state.as_deref(), root.as_ref())
+}
+
+fn verified_checkpoints(
+    connection: &Connection,
+    key: &AuditKey,
+) -> Result<Vec<audit::Checkpoint>, Error> {
+    let config = read_config(connection)?;
+    let actions = read_actions(connection)?;
+    let sealed_state = read_sealed(connection)?;
+    audit::verify(
+        connection,
+        &actions,
+        sealed_state.as_deref(),
+        &genesis(config),
+        key,
+    )
+}
+
+fn reconcile_checkpoints<W: CheckpointWitness>(
+    checkpoints: &[audit::Checkpoint],
+    witness: &mut W,
+) -> Result<u32, Error> {
+    let start = match witness.latest()? {
+        None => 0,
+        Some(record) => {
+            let mut matched = None;
+            for (index, checkpoint) in checkpoints.iter().enumerate() {
+                if checkpoint.matches(&record)? {
+                    matched = Some(index.checked_add(1).ok_or(INVALID)?);
+                    break;
+                }
+            }
+            matched.ok_or(INVALID)?
+        }
+    };
+    let mut anchored = 0_u32;
+    for checkpoint in checkpoints.iter().skip(start) {
+        witness.anchor(checkpoint.sequence, &checkpoint.entry_hash, &checkpoint.mac)?;
+        anchored = anchored.checked_add(1).ok_or(INVALID)?;
+    }
+    Ok(anchored)
+}
+
+fn genesis(config: FlightConfig) -> [u8; 32] {
+    audit::genesis(
+        u64::from(config.active_slots_max()),
+        config.watchdog_lease_ns_max(),
+        config.armed_at.as_u64(),
+    )
 }
 
 fn anchor(
@@ -410,15 +482,28 @@ fn narrow(bytes: &[u8]) -> Result<u64, Error> {
 }
 
 fn read_config(connection: &Connection) -> Result<FlightConfig, Error> {
-    let (slots, lease, armed): (Vec<u8>, Vec<u8>, Vec<u8>) = connection
+    read_bounds(connection)?.ok_or(INVALID)
+}
+
+fn read_bounds(connection: &Connection) -> Result<Option<FlightConfig>, Error> {
+    let row: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> = connection
         .query_row(SESSION_SELECT, [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })
         .optional()
-        .map_err(|err| storage(&err))?
-        .ok_or(INVALID)?;
+        .map_err(|err| storage(&err))?;
+    let Some((slots, lease, armed)) = row else {
+        return Ok(None);
+    };
     let slots = u32::try_from(narrow(&slots)?).map_err(|_| INVALID)?;
-    FlightConfig::try_new(slots, narrow(&lease)?, MonotonicNanos::new(narrow(&armed)?))
+    FlightConfig::try_new(slots, narrow(&lease)?, MonotonicNanos::new(narrow(&armed)?)).map(Some)
+}
+
+fn read_sealed(connection: &Connection) -> Result<Option<Vec<u8>>, Error> {
+    connection
+        .query_row(SEAL_SELECT, [], |row| row.get(0))
+        .optional()
+        .map_err(|err| storage(&err))
 }
 
 fn read_actions(connection: &Connection) -> Result<Vec<FlightAction>, Error> {

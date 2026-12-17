@@ -27,3 +27,6 @@ pub use audit::AuditKey;
 pub use codec::FlightAction;
 pub use driver::{FlightConfig, FlightLog, FlightSession};
 pub use witness::{AuditWitness, CheckpointWitness, WitnessRecord};
+
+pub(crate) use audit::chain_present;
+pub(crate) use driver::verify_links;

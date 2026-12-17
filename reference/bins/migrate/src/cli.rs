@@ -61,6 +61,8 @@ pub struct ParsedCommand {
     pub backup_path: Option<String>,
     /// Required owner-only key path for flight commands.
     pub audit_key_file: Option<String>,
+    /// Optional owner-only external witness for flight checkpoint chains.
+    pub witness_path: Option<String>,
     /// Output encoding.
     pub output: OutputFormat,
 }
@@ -132,13 +134,23 @@ fn verify_command(database: Database) -> Command {
 fn keyed(command: Command, database: Database) -> Command {
     match database {
         Database::Intent => command,
-        Database::Flight => command.arg(
-            Arg::new("audit-key-file")
-                .long("audit-key-file")
-                .value_name("PATH")
-                .required(true)
-                .help("Path to a 0600 audit key file (32 bytes; never key material on argv)"),
-        ),
+        Database::Flight => command
+            .arg(
+                Arg::new("audit-key-file")
+                    .long("audit-key-file")
+                    .value_name("PATH")
+                    .required(true)
+                    .help("Path to a 0600 audit key file (32 bytes; never key material on argv)"),
+            )
+            .arg(
+                Arg::new("witness-path")
+                    .long("witness-path")
+                    .value_name("WITNESS")
+                    .help(
+                        "Owner-only external witness that must match the flight checkpoint chain; \
+                         a committed checkpoint it never received is reconciled",
+                    ),
+            ),
     }
 }
 
@@ -283,6 +295,10 @@ fn leaf(
         Database::Flight => verb_matches.get_one::<String>("audit-key-file").cloned(),
         Database::Intent => None,
     };
+    let witness_path = match database {
+        Database::Flight => verb_matches.get_one::<String>("witness-path").cloned(),
+        Database::Intent => None,
+    };
     let output = match verb_matches.get_one::<String>("output").map(String::as_str) {
         Some("json") => OutputFormat::Json,
         _ => OutputFormat::Text,
@@ -293,6 +309,7 @@ fn leaf(
         database_path,
         backup_path,
         audit_key_file,
+        witness_path,
         output,
     })
 }

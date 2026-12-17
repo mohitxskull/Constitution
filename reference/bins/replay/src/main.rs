@@ -16,17 +16,6 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok((cli::Invocation::Verify(config), format)) => run::execute(&config, format),
-        Err(err) => {
-            output::emit_error(
-                cli::requested_output_format(&args),
-                err.code(),
-                "InvalidInput",
-                err.message(),
-                err.remediation(),
-            );
-            match err.kind() {
-                error::ErrorKind::InvalidInput => ExitCode::from(2),
-            }
-        }
+        Err(err) => output::emit_error(cli::requested_output_format(&args), &err.diagnostic()),
     }
 }

@@ -57,6 +57,29 @@ fn substitution_is_ordered_and_word_aware() {
 }
 
 #[test]
+fn substitution_never_mangles_words_that_start_with_demo() {
+    let naming = Naming::parse("flight-control").expect("valid name");
+    for untouched in [
+        "Demonstrated",
+        "Demolition",
+        "democratic",
+        "predemo-core",
+        "XDemoThing",
+    ] {
+        assert_eq!(substitute(untouched, &naming), untouched);
+    }
+    assert_eq!(substitute("DemoEngine", &naming), "FlightControlEngine");
+    assert_eq!(
+        substitute("my_demo_core", &naming),
+        "my_flight_control_core"
+    );
+    assert_eq!(
+        substitute("MY_DEMO_CORE", &naming),
+        "MY_FLIGHT_CONTROL_CORE"
+    );
+}
+
+#[test]
 fn readme_rewrite_replaces_reference_identity() {
     let naming = Naming::parse("flight-control").expect("valid name");
     let text = "# Reference Workspace\n\n\
@@ -87,6 +110,14 @@ fn synthetic_source() -> (PathBuf, PathBuf, Naming) {
     fs::create_dir_all(source.join(".git")).expect("git");
     fs::write(source.join(".git/config"), "demo").expect("git file");
     fs::write(source.join("Cargo.lock"), "demo").expect("lock");
+    fs::create_dir_all(source.join("assurance/probe")).expect("assurance");
+    fs::write(source.join("assurance/probe/Cargo.lock"), "demo").expect("nested lock");
+    fs::create_dir_all(source.join("xtask/src/foundation")).expect("generator");
+    fs::write(
+        source.join("xtask/src/foundation/naming.rs"),
+        "// demo- demo_ DEMO_ Demo demo\n",
+    )
+    .expect("generator source");
     fs::create_dir_all(source.join("src")).expect("src");
     fs::write(source.join("src/demo_core.rs"), "// demo-core\n").expect("source");
     fs::write(
@@ -116,6 +147,7 @@ fn materialize_renames_text_and_materializes_symlinks() {
     copy::materialize(&source, &destination, &naming).expect("materialize");
     assert_excluded(&destination);
     assert_renamed_files(&destination);
+    assert_preserved_files(&destination);
     assert_foundation_identity(&destination);
     fs::remove_dir_all(&source).expect("cleanup source");
     fs::remove_dir_all(&destination).expect("cleanup destination");
@@ -129,6 +161,63 @@ fn assert_excluded(destination: &Path) {
             "`{absent}` must be excluded"
         );
     }
+}
+
+#[cfg(unix)]
+fn assert_preserved_files(destination: &Path) {
+    assert_eq!(
+        fs::read_to_string(destination.join("assurance/probe/Cargo.lock")).expect("nested lock"),
+        "demo",
+        "nested lockfiles are preserved verbatim"
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join("xtask/src/foundation/naming.rs"))
+            .expect("generator source"),
+        "// demo- demo_ DEMO_ Demo demo\n",
+        "the generator never rewrites its own substitution grammar"
+    );
+}
+
+#[test]
+fn reference_tree_materialization_preserves_lockfiles_and_identifiers() {
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives inside the reference root")
+        .to_path_buf();
+    let destination = scratch("reference_tree");
+    let naming = Naming::parse("flight-control").expect("valid name");
+    copy::materialize(&reference, &destination, &naming).expect("materialize reference tree");
+    for relative in [
+        "assurance/domain_arithmetic/Cargo.lock",
+        "assurance/probe/Cargo.lock",
+        "assurance/tokei/Cargo.lock",
+        "fuzz/Cargo.lock",
+    ] {
+        assert_eq!(
+            fs::read(destination.join(relative)).expect("materialized lockfile"),
+            fs::read(reference.join(relative)).expect("reference lockfile"),
+            "`{relative}` must survive materialization verbatim"
+        );
+    }
+    for relative in [
+        "xtask/src/foundation.rs",
+        "xtask/src/foundation/copy.rs",
+        "xtask/src/foundation/derive.rs",
+        "xtask/src/foundation/naming.rs",
+    ] {
+        assert_eq!(
+            fs::read(destination.join(relative)).expect("materialized generator source"),
+            fs::read(reference.join(relative)).expect("reference generator source"),
+            "`{relative}` must not rewrite itself"
+        );
+    }
+    let conformance = fs::read_to_string(destination.join("xtask/src/conformance.rs"))
+        .expect("materialized conformance source");
+    assert!(
+        conformance.contains("Evidence::Demonstrated"),
+        "the English word `Demonstrated` must survive substitution"
+    );
+    fs::remove_dir_all(&destination).expect("cleanup reference tree");
 }
 
 #[cfg(unix)]

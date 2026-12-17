@@ -79,21 +79,52 @@ fn capitalize(segment: &str) -> String {
 }
 
 /// Apply the ordered `demo` rewrites to one UTF-8 text.
+///
+/// Every pattern matches only at an identifier boundary, so English words that
+/// merely start with `demo` (`Demonstrated`, `demolition`) keep their spelling.
 pub(super) fn substitute(text: &str, naming: &Naming) -> String {
-    let text = text.replace("demo-", &format!("{}-", naming.kebab));
-    let text = text.replace("demo_", &format!("{}_", naming.prefix));
-    let text = text.replace("DEMO_", &format!("{}_", naming.upper));
-    let text = text.replace("Demo", &naming.pascal);
+    let text = replace_segment(text, "demo-", &format!("{}-", naming.kebab));
+    let text = replace_segment(&text, "demo_", &format!("{}_", naming.prefix));
+    let text = replace_segment(&text, "DEMO_", &format!("{}_", naming.upper));
+    let text = replace_pascal(&text, "Demo", &naming.pascal);
     replace_word(&text, "demo", &naming.kebab)
+}
+
+/// Replace a kebab/snake prefix only where it starts a new identifier segment.
+fn replace_segment(text: &str, needle: &str, replacement: &str) -> String {
+    replace_token(text, needle, replacement, |before, after| {
+        segment_start(before) && after.is_some_and(|ch| ch.is_ascii_alphanumeric())
+    })
+}
+
+/// Replace the Pascal prefix only when no lowercase letter continues the word.
+fn replace_pascal(text: &str, needle: &str, replacement: &str) -> String {
+    replace_token(text, needle, replacement, |before, after| {
+        segment_start(before) && after.is_none_or(|ch| !ch.is_ascii_lowercase())
+    })
 }
 
 /// Replace `needle` only when it is a standalone word (never inside `demonstrate`).
 fn replace_word(text: &str, needle: &str, replacement: &str) -> String {
+    replace_token(text, needle, replacement, |before, after| {
+        boundary(before) && boundary(after)
+    })
+}
+
+/// Scan `text`, replacing every `needle` occurrence accepted by `accept`.
+fn replace_token(
+    text: &str,
+    needle: &str,
+    replacement: &str,
+    accept: impl Fn(Option<char>, Option<char>) -> bool,
+) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once(needle) {
         output.push_str(before);
-        if boundary(before.chars().next_back()) && boundary(after.chars().next()) {
+        let previous = before.chars().next_back();
+        let next = after.chars().next();
+        if accept(previous, next) {
             output.push_str(replacement);
         } else {
             output.push_str(needle);
@@ -102,6 +133,11 @@ fn replace_word(text: &str, needle: &str, replacement: &str) -> String {
     }
     output.push_str(rest);
     output
+}
+
+/// A segment start is the string edge or any non-alphanumeric character.
+fn segment_start(character: Option<char>) -> bool {
+    character.is_none_or(|ch| !ch.is_ascii_alphanumeric())
 }
 
 /// A word boundary is any non-identifier character (or the string edge).

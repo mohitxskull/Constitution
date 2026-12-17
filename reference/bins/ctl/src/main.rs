@@ -19,24 +19,6 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(cli::Invocation::Command(command)) => run::execute(&command),
-        Err(err) => {
-            let kind_label = match err.kind() {
-                error::ErrorKind::InvalidInput => "InvalidInput",
-                error::ErrorKind::Auth => "Auth",
-                error::ErrorKind::Operational => "Operational",
-            };
-            output::emit_error(
-                requested_output,
-                err.code(),
-                kind_label,
-                err.message(),
-                err.remediation(),
-            );
-            match err.kind() {
-                error::ErrorKind::InvalidInput => ExitCode::from(2),
-                error::ErrorKind::Auth => ExitCode::from(3),
-                error::ErrorKind::Operational => ExitCode::from(5),
-            }
-        }
+        Err(err) => output::emit_error(requested_output, &err.diagnostic()),
     }
 }

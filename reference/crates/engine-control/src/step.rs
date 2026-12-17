@@ -13,6 +13,9 @@ use crate::reconcile::queue_tick;
 use crate::startup::{PostInputs, StartupReport};
 use crate::state::{EngineState, TrackedCommand};
 
+/// Canonical snapshot encoding version; bumped when the field layout changes.
+const STATE_ENCODING_VERSION: u8 = 2;
+
 /// Concrete synchronous Sans-IO actuation engine (zero generic port parameters).
 #[derive(Debug)]
 pub struct Engine {
@@ -22,6 +25,8 @@ pub struct Engine {
     lease: Option<WatchdogLease>,
     last_time: MonotonicNanos,
     startup: Option<StartupReport>,
+    /// Rotating position in the ordered command index for bounded tick reconciliation.
+    tick_cursor: u32,
 }
 
 impl Engine {
@@ -34,6 +39,7 @@ impl Engine {
             lease: None,
             last_time: MonotonicNanos::new(0),
             startup: None,
+            tick_cursor: 0,
             state: EngineState::with_capacity(config.active_slots_max()),
         }
     }
@@ -90,12 +96,23 @@ impl Engine {
     /// Canonical state snapshot for flight-recorder replay (`[FSM-05]`).
     ///
     /// The encoding is versioned, big-endian and ordered by command ID, so two
-    /// processes with the same event history produce identical bytes.
+    /// processes with the same configuration and event history produce identical
+    /// bytes. The effective configuration is bound into the snapshot so replay
+    /// detects a tampered session header.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the command index references a slot the arena does not hold. That
+    /// is internal invariant corruption, not an operational fault, so the process
+    /// fail-stops instead of emitting a sentinel byte that could be mistaken for a
+    /// valid snapshot (`[SAFE-05]`).
     #[must_use]
     pub fn state_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(&[1, mode_tag(self.mode)]);
+        out.extend_from_slice(&[STATE_ENCODING_VERSION, mode_tag(self.mode)]);
         out.extend_from_slice(&self.last_time.as_u64().to_be_bytes());
+        out.extend_from_slice(&self.config.active_slots_max().to_be_bytes());
+        out.extend_from_slice(&self.config.watchdog_lease_ns_max().to_be_bytes());
         match &self.lease {
             Some(lease) => {
                 out.push(1);
@@ -108,15 +125,18 @@ impl Engine {
         out.extend_from_slice(&count.to_be_bytes());
         for (id, slot) in self.state.by_id.iter() {
             out.extend_from_slice(&id.as_u64().to_be_bytes());
-            match self.state.arena.get(*slot) {
-                Ok(record) => {
-                    out.extend_from_slice(&record.intent.step_mm.as_u32().to_be_bytes());
-                    out.extend_from_slice(record.intent.command_hash.as_bytes());
-                    out.push(lifecycle_tag(record.lifecycle));
-                    out.push(u8::from(record.permit.is_some()));
-                }
-                Err(_) => out.push(0xFF),
-            }
+            let record = self.state.arena.get(*slot);
+            assert!(
+                record.is_ok(),
+                "command index must reference a live arena slot"
+            );
+            let Ok(record) = record else {
+                continue;
+            };
+            out.extend_from_slice(&record.intent.step_mm.as_u32().to_be_bytes());
+            out.extend_from_slice(record.intent.command_hash.as_bytes());
+            out.push(lifecycle_tag(record.lifecycle));
+            out.push(u8::from(record.permit.is_some()));
         }
         out
     }
@@ -160,10 +180,16 @@ impl Engine {
                 Ok(())
             }
             InboundEvent::BusConfirmed { command_id } => {
-                let record = Self::record(&mut self.state, command_id)?;
-                let (next, _effect) =
-                    transition(record.lifecycle, LifecycleEvent::Confirmed, now_mono_ns)?;
-                record.lifecycle = next;
+                {
+                    let record = Self::record(&mut self.state, command_id)?;
+                    let (next, _effect) =
+                        transition(record.lifecycle, LifecycleEvent::Confirmed, now_mono_ns)?;
+                    record.lifecycle = next;
+                }
+                // Confirmation is the only edge into the terminal `Completed` state
+                // (`demo_core::command` matrix), and it emits no effect, so the lifecycle is
+                // committed before the slot is reclaimed. A non-terminal record is kept.
+                self.state.reclaim_terminal(command_id)?;
                 Ok(())
             }
             InboundEvent::BusTimedOut { command_id } => {
@@ -185,7 +211,7 @@ impl Engine {
                     .mode
                     .permits_watchdog_renewal()
                     .then_some(OutboundCommand::RenewWatchdog { now_mono_ns });
-                queue_tick(&self.state, outbox, renewal)?;
+                queue_tick(&self.state, &mut self.tick_cursor, outbox, renewal)?;
                 Ok(())
             }
         }
@@ -286,13 +312,17 @@ const fn lifecycle_tag(state: LifecycleState) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use demo_core::{FixedArena, MonotonicNanos};
+    use demo_core::{
+        CommandId, Digest, FixedArena, Intent, LifecycleState, Millimeters, MonotonicNanos,
+    };
+    use demo_ports::{InboundEvent, Outbox};
 
     use super::Engine;
     use crate::config::EngineConfig;
     use crate::error::ErrorKind;
     use crate::interlock::OperatingMode;
-    use crate::state::{CommandIndex, EngineState};
+    use crate::state::active::CommandIndex;
+    use crate::state::{EngineState, TrackedCommand};
 
     #[test]
     fn capacity_mismatch_refuses_arming_and_records_no_report() {
@@ -307,5 +337,95 @@ mod tests {
         assert_eq!(err.kind(), ErrorKind::Domain);
         assert_eq!(engine.mode(), OperatingMode::SafeHold);
         assert!(engine.startup_report().is_none());
+    }
+
+    #[test]
+    fn state_bytes_bind_effective_configuration() {
+        let snapshot = |active_slots_max: u32, watchdog_lease_ns_max: u64| {
+            let mut engine = Engine::new(
+                EngineConfig::try_new(active_slots_max, watchdog_lease_ns_max).expect("config"),
+            );
+            engine.arm_nominal(MonotonicNanos::new(1)).expect("arm");
+            engine.state_bytes()
+        };
+        assert_ne!(snapshot(1, 10), snapshot(2, 10));
+        assert_ne!(snapshot(1, 10), snapshot(1, 20));
+    }
+
+    #[test]
+    #[should_panic(expected = "command index must reference a live arena slot")]
+    fn state_bytes_fail_stops_on_arena_index_corruption() {
+        let mut engine = Engine::new(EngineConfig::try_new(1, 10).expect("config"));
+        let intent = Intent {
+            command_id: CommandId::try_new(1).expect("id"),
+            step_mm: Millimeters::try_new(1).expect("step"),
+            command_hash: Digest::new([0; 32]),
+        };
+        let slot = engine
+            .state
+            .arena
+            .insert(TrackedCommand {
+                intent,
+                permit: None,
+                lifecycle: LifecycleState::Pending,
+            })
+            .expect("slot");
+        engine.state.by_id.insert(intent.command_id, slot);
+        engine
+            .state
+            .arena
+            .remove(slot)
+            .expect("release corrupted slot");
+        let _snapshot = engine.state_bytes();
+    }
+
+    /// [INV-ENG-06] A sealed command frees its slot and the reused slot rejects the old handle.
+    #[test]
+    fn reclaimed_command_reuses_slot_with_a_fresh_generation() {
+        let now = MonotonicNanos::new(1);
+        let mut engine = Engine::new(EngineConfig::try_new(1, 10).expect("config"));
+        engine.arm_nominal(now).expect("arm");
+        let mut out = Outbox::with_capacity_exact(1);
+        let first = Intent {
+            command_id: CommandId::try_new(1).expect("id"),
+            step_mm: Millimeters::try_new(1).expect("step"),
+            command_hash: Digest::new([1; 32]),
+        };
+        engine
+            .step(now, InboundEvent::SubmitActuation(first), &mut out)
+            .expect("submit");
+        out.clear();
+        engine
+            .step(now, InboundEvent::IntentPersisted(first), &mut out)
+            .expect("persist");
+        out.clear();
+        engine
+            .claim_dispatch(now, first.command_id)
+            .expect("claim")
+            .consume(now)
+            .expect("live permit");
+        let stale = engine.state.by_id.get(first.command_id).expect("tracked");
+        engine
+            .step(
+                now,
+                InboundEvent::BusConfirmed {
+                    command_id: first.command_id,
+                },
+                &mut out,
+            )
+            .expect("seal");
+        assert!(engine.state.by_id.get(first.command_id).is_none());
+        assert!(engine.state.arena.get(stale).is_err());
+        let second = Intent {
+            command_id: CommandId::try_new(2).expect("id"),
+            ..first
+        };
+        engine
+            .step(now, InboundEvent::SubmitActuation(second), &mut out)
+            .expect("released slot admits a new command");
+        let fresh = engine.state.by_id.get(second.command_id).expect("tracked");
+        assert_ne!(fresh, stale);
+        assert!(engine.state.arena.get(stale).is_err());
+        assert!(engine.state.arena.get(fresh).is_ok());
     }
 }

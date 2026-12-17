@@ -32,7 +32,7 @@ cd Constitution/reference
 cargo xtask new --name <project> --destination <path>
 ```
 
-The generator renames the workspace, materializes the pinned constitution, regenerates the lockfile, API snapshots and manifests, and runs the generated project's own `quick` and `verify` before accepting it. Then `cd <path>`, `git init`, and begin Stage 0 (operating envelope, glossary, hazards and config schema).
+The generator renames the workspace, materializes the pinned constitution, regenerates the root and fuzz lockfiles, API snapshots and manifests, and formats the result. Run the generated project's own `cargo xtask quick` (and `verify`) before accepting it. Then `cd <path>`, `git init`, and begin Stage 0 (operating envelope, glossary, hazards and config schema).
 
 ## Run the reference checks
 

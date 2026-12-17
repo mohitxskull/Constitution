@@ -2,9 +2,9 @@
 
 mod artifacts;
 mod budget;
+mod checks;
 mod compile_time;
 mod fixtures;
-mod graph;
 pub(crate) mod manifest;
 mod root;
 pub(crate) mod source;
@@ -33,6 +33,7 @@ pub fn run_all(root: &Path, pinned_version: &str) -> Result<(), Error> {
     conformance::check(root)?;
     check_agents_pointer(root)?;
     check_readme_budget(root)?;
+    checks::check_build_config(root)?;
     check_fixtures_manifest(root)?;
     source::check_tree_rules(root)?;
     manifest::check_dag_and_manifests(root)?;

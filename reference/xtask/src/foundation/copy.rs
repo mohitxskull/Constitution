@@ -26,7 +26,7 @@ pub(super) fn materialize(source: &Path, destination: &Path, naming: &Naming) ->
     while let Some((directory, target)) = pending.pop() {
         for entry in fs::read_dir(&directory).map_err(|err| read_error(&directory, &err))? {
             let entry = entry.map_err(|err| read_error(&directory, &err))?;
-            handle_entry(&entry, &target, &mut pending, naming)?;
+            handle_entry(&entry, &target, &mut pending, naming, source)?;
         }
     }
     let version = pinned_version(destination)?;
@@ -39,6 +39,7 @@ fn handle_entry(
     target: &Path,
     pending: &mut Vec<(PathBuf, PathBuf)>,
     naming: &Naming,
+    source: &Path,
 ) -> Result<(), Error> {
     let path = entry.path();
     let name = entry.file_name();
@@ -46,9 +47,19 @@ fn handle_entry(
     if file_type.is_dir() && excluded_dir(&name) {
         return Ok(());
     }
-    if !file_type.is_dir() && excluded_file(&name) {
+    if !file_type.is_dir() && excluded_file(&name, &path, source) {
         return Ok(());
     }
+    let relative = path.strip_prefix(source).map_err(|err| {
+        error::tool(
+            format!(
+                "cannot relativize {} against {}: {err}",
+                path.display(),
+                source.display()
+            ),
+            "materialize from the workspace root",
+        )
+    })?;
     let output = target.join(renamed(&name, naming)?);
     if file_type.is_dir() {
         fs::create_dir_all(&output).map_err(|err| {
@@ -59,7 +70,7 @@ fn handle_entry(
         })?;
         pending.push((path, output));
     } else if file_type.is_file() || file_type.is_symlink() {
-        materialize_file(&path, &output, naming)?;
+        materialize_file(&path, &output, naming, verbatim(relative, &name))?;
     }
     Ok(())
 }
@@ -71,13 +82,27 @@ fn read_error(path: &Path, err: &std::io::Error) -> Error {
     )
 }
 
-/// Build outputs, VCS metadata and the root lockfile are regenerated or forbidden.
+/// Build outputs and VCS metadata are regenerated or forbidden.
 fn excluded_dir(name: &OsStr) -> bool {
     matches!(name.to_str(), Some("target" | ".git"))
 }
 
-fn excluded_file(name: &OsStr) -> bool {
-    name == OsStr::new("Cargo.lock")
+/// Only the workspace-root lockfile is regenerated; nested lockfiles belong to the
+/// isolated `assurance/` and `fuzz/` workspaces and are preserved.
+fn excluded_file(name: &OsStr, path: &Path, source: &Path) -> bool {
+    name == OsStr::new("Cargo.lock") && path.parent().is_some_and(|directory| directory == source)
+}
+
+/// Lockfiles and the generator's own sources are copied byte-for-byte.
+fn verbatim(relative: &Path, name: &OsStr) -> bool {
+    name == OsStr::new("Cargo.lock") || generator_source(relative)
+}
+
+/// The generator's text contains the `demo` grammar it substitutes; rewriting it
+/// would corrupt the substitution patterns it applies to the next project.
+fn generator_source(relative: &Path) -> bool {
+    relative == Path::new("xtask/src/foundation.rs")
+        || relative.starts_with(Path::new("xtask/src/foundation"))
 }
 
 /// Rewrite one path component with the ordered project substitutions.
@@ -92,16 +117,25 @@ fn renamed(name: &OsStr, naming: &Naming) -> Result<String, Error> {
 }
 
 /// Copy one file, rewriting UTF-8 text and preserving binary bytes verbatim.
-fn materialize_file(source: &Path, destination: &Path, naming: &Naming) -> Result<(), Error> {
+fn materialize_file(
+    source: &Path,
+    destination: &Path,
+    naming: &Naming,
+    verbatim: bool,
+) -> Result<(), Error> {
     let bytes = fs::read(source).map_err(|err| {
         error::tool(
             format!("cannot read {}: {err}", source.display()),
             "check source permissions and symlink targets",
         )
     })?;
-    let output = match std::str::from_utf8(&bytes) {
-        Ok(text) => rewrite(text, naming).into_bytes(),
-        Err(_) => bytes,
+    let output = if verbatim {
+        bytes
+    } else {
+        match std::str::from_utf8(&bytes) {
+            Ok(text) => rewrite(text, naming).into_bytes(),
+            Err(_) => bytes,
+        }
     };
     fs::write(destination, output).map_err(|err| {
         error::tool(

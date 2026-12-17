@@ -51,6 +51,8 @@ pub struct ParsedCommand {
     pub flight_path: Option<String>,
     /// Path to a `0600` audit key file for the flight journal.
     pub audit_key_file: Option<String>,
+    /// Optional external witness that anchors the flight checkpoints.
+    pub witness_path: Option<String>,
 }
 
 /// Top-level CLI invocation result.
@@ -140,6 +142,16 @@ fn build_actuator_subcommand() -> Command {
                         .help("Path to a 0600 audit key file for the flight journal (32 bytes; never key material on argv)"),
                 )
                 .arg(
+                    Arg::new("witness-path")
+                        .long("witness-path")
+                        .requires("flight-path")
+                        .value_name("PATH")
+                        .help(
+                            "Owner-only external witness that anchors flight checkpoints; \
+                             created with a fresh journal and reconciled when behind",
+                        ),
+                )
+                .arg(
                     Arg::new("dry-run")
                         .long("dry-run")
                         .action(ArgAction::SetTrue)
@@ -157,7 +169,12 @@ fn build_actuator_subcommand() -> Command {
                     Arg::new("confirm-token-file")
                         .long("confirm-token-file")
                         .value_name("PATH")
-                        .help("Path to a 0600 confirmation token file (never raw token on argv)"),
+                        .help(
+                            "Path to a 0600 single-use confirmation token: 64 lowercase hex \
+                             characters of SHA-256 over `demo-ctl/confirm/v1\\0` + command id \
+                             (8-byte BE) + step-mm (4-byte BE). Consumed on acceptance; never \
+                             raw token on argv",
+                        ),
                 ),
         )
 }
@@ -260,6 +277,7 @@ fn parse_actuator(actuator_matches: &clap::ArgMatches) -> Result<Invocation, Err
             .zip(step_matches.get_one::<u64>("command-id").copied()),
         flight_path: step_matches.get_one::<String>("flight-path").cloned(),
         audit_key_file: step_matches.get_one::<String>("audit-key-file").cloned(),
+        witness_path: step_matches.get_one::<String>("witness-path").cloned(),
     }))
 }
 

@@ -37,8 +37,60 @@ pub(super) fn metadata(root: &Path) -> Result<Metadata, Error> {
         })
 }
 
+/// Workspace packages that produce binaries, mapped to their sorted executable target names.
+///
+/// Discovery comes from Cargo metadata so a new deployment role is attested automatically
+/// instead of being silently omitted by a hand-maintained array.
+pub(crate) fn binaries(metadata: &Metadata) -> BTreeMap<String, Vec<String>> {
+    let mut binaries = BTreeMap::new();
+    for package in metadata.workspace_packages() {
+        let mut targets: Vec<String> = package
+            .targets
+            .iter()
+            .filter(|target| target.kind.contains(&cargo_metadata::TargetKind::Bin))
+            .map(|target| target.name.clone())
+            .collect();
+        targets.sort();
+        if !targets.is_empty() {
+            binaries.insert(package.name.to_string(), targets);
+        }
+    }
+    binaries
+}
+
+/// Reject a checkout with uncommitted or untracked files before attesting evidence.
+pub(crate) fn require_clean(root: &Path) -> Result<(), Error> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["status", "--porcelain"])
+        .output()
+        .map_err(|err| {
+            tool_failure(
+                format!("cannot run git status: {err}"),
+                "run from a Git checkout",
+            )
+        })?;
+    if !output.status.success() {
+        return Err(tool_failure("git status failed", "run from a Git checkout"));
+    }
+    clean(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Pure dirty-tree decision so tests never depend on the checkout state.
+pub(super) fn clean(porcelain: &str) -> Result<(), Error> {
+    match porcelain.lines().find(|line| !line.trim().is_empty()) {
+        None => Ok(()),
+        Some(line) => Err(Error::gate(
+            "GOV-04",
+            format!("working tree is dirty (`{line}`); evidence would attest uncommitted sources"),
+            "commit or stash every change, then regenerate the release evidence",
+        )),
+    }
+}
+
 /// Collect every manifest field from the current workspace state.
 pub(super) fn collect(root: &Path, metadata: &Metadata) -> Result<Value, Error> {
+    require_clean(root)?;
     let rustc = rustc_vv(root)?;
     let host = host_triple(&rustc)?;
     Ok(json!({
@@ -49,7 +101,7 @@ pub(super) fn collect(root: &Path, metadata: &Metadata) -> Result<Value, Error> 
         "host_triple": host,
         "rustc_vv": rustc,
         "features": features(metadata)?,
-        "checks": checks(root)?,
+        "checks": checks(root, metadata)?,
         "tools": tool_versions(root)?,
     }))
 }
@@ -124,10 +176,16 @@ fn features(metadata: &Metadata) -> Result<BTreeMap<String, Vec<String>>, Error>
         .as_ref()
         .ok_or_else(|| invalid("cargo metadata has no resolved graph"))?;
     let mut features = BTreeMap::new();
-    for package in &metadata.packages {
-        if !matches!(package.name.as_ref(), "demo-ctl" | "demo-replay") {
-            continue;
-        }
+    for package_name in binaries(metadata).keys() {
+        let package = metadata
+            .workspace_packages()
+            .into_iter()
+            .find(|package| package.name.as_ref() == package_name)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "workspace package `{package_name}` is missing from cargo metadata"
+                ))
+            })?;
         let node = resolve
             .nodes
             .iter()
@@ -140,25 +198,21 @@ fn features(metadata: &Metadata) -> Result<BTreeMap<String, Vec<String>>, Error>
             })?;
         let mut enabled: Vec<String> = node.features.iter().map(ToString::to_string).collect();
         enabled.sort();
-        features.insert(package.name.as_ref().to_owned(), enabled);
+        features.insert(package_name.clone(), enabled);
     }
-    for expected in ["demo-ctl", "demo-replay"] {
-        if !features.contains_key(expected) {
-            return Err(invalid(format!(
-                "workspace package `{expected}` is missing from cargo metadata"
-            )));
-        }
+    if features.is_empty() {
+        return Err(invalid("cargo metadata resolved no workspace binaries"));
     }
     Ok(features)
 }
 
-fn checks(root: &Path) -> Result<BTreeMap<String, String>, Error> {
+fn checks(root: &Path, metadata: &Metadata) -> Result<BTreeMap<String, String>, Error> {
     let mut checks = BTreeMap::new();
     for relative in ["CONSTITUTION.md", "Cargo.lock"] {
         checks.insert(relative.to_owned(), digest(&root.join(relative))?);
     }
-    for package in ["demo-ctl", "demo-replay"] {
-        let relative = format!("target/reproducible-a/release/{package}");
+    for executable in binaries(metadata).values().flatten() {
+        let relative = format!("target/reproducible-a/release/{executable}");
         let path = root.join(&relative);
         if !path.is_file() {
             return Err(tool_failure(
@@ -259,7 +313,7 @@ fn relative(root: &Path, path: &Path) -> Result<String, Error> {
         .ok_or_else(|| invalid(format!("non-UTF-8 workspace path {}", relative.display())))
 }
 
-fn digest(path: &Path) -> Result<String, Error> {
+pub(super) fn digest(path: &Path) -> Result<String, Error> {
     let output = Command::new("sha256sum")
         .arg(path)
         .output()

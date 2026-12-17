@@ -1,4 +1,5 @@
-//! Operator grammar: `demo-replay flight verify --journal-path <DATABASE> [--output text|json]`.
+//! Operator grammar: `demo-replay flight verify --journal-path <DATABASE>
+//! [--witness-path <WITNESS>] [--output text|json]`.
 
 use clap::{Arg, Command, error::ErrorKind as ClapErrorKind};
 
@@ -56,6 +57,15 @@ pub fn build_command() -> Command {
                                 .value_name("PATH")
                                 .required(true)
                                 .help("Path to a 0600 audit key file (32 bytes; never key material on argv)"),
+                        )
+                        .arg(
+                            Arg::new("witness-path")
+                                .long("witness-path")
+                                .value_name("WITNESS")
+                                .help(
+                                    "External append-only checkpoint witness that must match the \
+                                     sealed audit chain",
+                                ),
                         )
                         .arg(
                             Arg::new("output")
@@ -137,8 +147,9 @@ pub fn parse(args: &[String]) -> Result<(Invocation, OutputFormat), Error> {
     } else {
         OutputFormat::Text
     };
+    let witness_path = verify.get_one::<String>("witness-path").map(String::as_str);
     Ok((
-        Invocation::Verify(ReplayConfig::try_new(path, audit_key_path)?),
+        Invocation::Verify(ReplayConfig::try_new(path, audit_key_path, witness_path)?),
         output,
     ))
 }
@@ -152,5 +163,75 @@ pub fn requested_output_format(args: &[String]) -> OutputFormat {
         OutputFormat::Json
     } else {
         OutputFormat::Text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Invocation, parse};
+
+    /// [SEC-08] Parsing never opens the audit key: a missing path still parses.
+    #[test]
+    fn parse_defers_audit_key_io_to_the_run_path() {
+        let args = vec![
+            String::from("flight"),
+            String::from("verify"),
+            String::from("--journal-path"),
+            String::from("/nonexistent/journal.db"),
+            String::from("--audit-key-file"),
+            String::from("/nonexistent/audit.key"),
+        ];
+        let (invocation, _) = parse(&args).expect("parse is pure");
+        assert!(matches!(invocation, Invocation::Verify(_)));
+    }
+
+    /// [CLI-03] Empty and oversized paths are rejected before any file is opened.
+    #[test]
+    fn parse_rejects_unbounded_paths() {
+        for (journal, key, witness) in [
+            ("", "/k", None),
+            ("/j", "", None),
+            (&"j".repeat(4_097), "/k", None),
+            ("/j", "/k", Some("")),
+            ("/j", "/k", Some(&"w".repeat(4_097))),
+        ] {
+            let mut args = vec![
+                String::from("flight"),
+                String::from("verify"),
+                String::from("--journal-path"),
+                String::from(journal),
+                String::from("--audit-key-file"),
+                String::from(key),
+            ];
+            if let Some(witness) = witness {
+                args.push(String::from("--witness-path"));
+                args.push(String::from(witness));
+            }
+            assert!(parse(&args).is_err(), "{journal:?} {key:?} {witness:?}");
+        }
+    }
+
+    /// [WIRE-05] The witness path is carried through parsing without being opened.
+    #[test]
+    fn parse_carries_witness_path_without_io() {
+        let args = vec![
+            String::from("flight"),
+            String::from("verify"),
+            String::from("--journal-path"),
+            String::from("/nonexistent/journal.db"),
+            String::from("--audit-key-file"),
+            String::from("/nonexistent/audit.key"),
+            String::from("--witness-path"),
+            String::from("/nonexistent/witness.bin"),
+        ];
+        let (invocation, _) = parse(&args).expect("parse is pure");
+        let witness = match invocation {
+            Invocation::Verify(config) => config.witness_path().map(std::path::Path::to_path_buf),
+            Invocation::Info(_) => None,
+        };
+        assert_eq!(
+            witness.as_deref(),
+            Some(std::path::Path::new("/nonexistent/witness.bin"))
+        );
     }
 }

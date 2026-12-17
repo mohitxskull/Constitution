@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use syn::{Attribute, Meta, Token, punctuated::Punctuated};
+
 use crate::error::Error;
 
 /// Forbidden weasel/OOP tokens in file, directory and identifier names (`[NAM-01]`).
@@ -39,6 +41,7 @@ pub fn check_tree_rules(root: &Path) -> Result<(), Error> {
         }
     }
     super::traceability::check(&files)?;
+    super::checks::check_constants(root, &files)?;
     super::budget::check(root, &files)
 }
 
@@ -254,4 +257,89 @@ fn check_file_rules(path: &Path, name: &str, root: &Path) -> Result<(), Error> {
 /// Inspect a single Rust file for inline budgets, public paths and forbidden syntax.
 pub fn check_rust_source(path: &Path, content: &str) -> Result<(), Error> {
     super::syntax::check(path, content)
+}
+
+/// Three-valued truth of a `cfg` predicate with `test` fixed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Truth {
+    /// True for every assignment of the remaining `cfg` atoms.
+    Always,
+    /// Depends on atoms that are unknown at gate time.
+    Maybe,
+    /// False for every assignment of the remaining `cfg` atoms.
+    Never,
+}
+
+/// Whether `attr` is a `#[cfg(...)]` predicate that mentions `test` and can enable under it.
+///
+/// `test`, `all(test, unix)` and `any(test, unix)` enable; `not(test)` cannot; predicates
+/// that never mention `test` (`unix`, `feature = "sim"`) are not test modules.
+pub(super) fn enables_test(attr: &Attribute) -> bool {
+    if !attr.path().is_ident("cfg") {
+        return false;
+    }
+    let Ok(predicate) = attr.parse_args::<Meta>() else {
+        return false;
+    };
+    mentions_test(&predicate) && evaluate(&predicate, Truth::Always) != Truth::Never
+}
+
+fn mentions_test(meta: &Meta) -> bool {
+    meta.path().is_ident("test") || nested(meta).iter().any(mentions_test)
+}
+
+fn evaluate(meta: &Meta, test: Truth) -> Truth {
+    if meta.path().is_ident("test") {
+        return test;
+    }
+    if meta.path().is_ident("all") {
+        return nested(meta).iter().fold(Truth::Always, |truth, item| {
+            and(truth, evaluate(item, test))
+        });
+    }
+    if meta.path().is_ident("any") {
+        return nested(meta)
+            .iter()
+            .fold(Truth::Never, |truth, item| or(truth, evaluate(item, test)));
+    }
+    if meta.path().is_ident("not") {
+        return match nested(meta).first() {
+            Some(inner) => negate(evaluate(inner, test)),
+            None => Truth::Maybe,
+        };
+    }
+    // Feature flags, target cfgs and `key = "value"` pairs are unknown at gate time.
+    Truth::Maybe
+}
+
+fn nested(meta: &Meta) -> Vec<Meta> {
+    let Meta::List(list) = meta else {
+        return Vec::new();
+    };
+    list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+        .map_or_else(|_| Vec::new(), |items| items.into_iter().collect())
+}
+
+fn and(left: Truth, right: Truth) -> Truth {
+    match (left, right) {
+        (Truth::Never, _) | (_, Truth::Never) => Truth::Never,
+        (Truth::Always, Truth::Always) => Truth::Always,
+        _ => Truth::Maybe,
+    }
+}
+
+fn or(left: Truth, right: Truth) -> Truth {
+    match (left, right) {
+        (Truth::Always, _) | (_, Truth::Always) => Truth::Always,
+        (Truth::Never, Truth::Never) => Truth::Never,
+        _ => Truth::Maybe,
+    }
+}
+
+fn negate(truth: Truth) -> Truth {
+    match truth {
+        Truth::Always => Truth::Never,
+        Truth::Maybe => Truth::Maybe,
+        Truth::Never => Truth::Always,
+    }
 }

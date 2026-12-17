@@ -188,23 +188,78 @@ fn timeout_and_tick_full_queue_preserve_prior_output() {
     assert_eq!(output.as_slice(), &[query]);
     let mut batch = Outbox::with_capacity_exact(2);
     batch.push(query).expect("prior effect");
+    engine
+        .step(NOW, InboundEvent::Tick, &mut batch)
+        .expect("renewal fits");
+    let renewal = OutboundCommand::RenewWatchdog { now_mono_ns: NOW };
+    assert_eq!(batch.as_slice(), &[query, renewal]);
     let err = engine
         .step(NOW, InboundEvent::Tick, &mut batch)
-        .expect_err("partial batch");
+        .expect_err("full outbox rejects the tick");
     assert_eq!(err.kind(), ErrorKind::OutboxFull);
-    assert_eq!(batch.as_slice(), &[query]);
+    assert_eq!(batch.as_slice(), &[query, renewal], "prefix preserved");
     batch.clear();
     engine
         .step(NOW, InboundEvent::Tick, &mut batch)
         .expect("retry tick");
-    assert_eq!(
-        batch.as_slice(),
-        &[query, OutboundCommand::RenewWatchdog { now_mono_ns: NOW }]
-    );
+    assert_eq!(batch.as_slice(), &[renewal, query]);
     engine
         .step(NOW, InboundEvent::BusConfirmed { command_id }, &mut batch)
         .expect("reconciled");
     assert!(engine.claim_dispatch(NOW, command_id).is_err());
+}
+
+/// [MEM-05] Tick renews the watchdog before a bounded reconciliation slice.
+#[test]
+fn tick_renews_watchdog_when_reconciliation_exceeds_outbox() {
+    let mut engine = Engine::new(EngineConfig::try_new(2, 10).expect("bounds"));
+    engine.arm_nominal(NOW).expect("initial lease");
+    let mut output = Outbox::with_capacity_exact(2);
+    for raw in [1_u64, 2] {
+        let intent = Intent {
+            command_id: CommandId::try_new(raw).expect("id"),
+            step_mm: Millimeters::try_new(7).expect("bounded"),
+            command_hash: Digest::new([u8::try_from(raw).expect("id fits a byte"); 32]),
+        };
+        engine
+            .step(NOW, InboundEvent::SubmitActuation(intent), &mut output)
+            .expect("submit");
+        output.clear();
+        engine
+            .step(NOW, InboundEvent::IntentPersisted(intent), &mut output)
+            .expect("persist");
+        output.clear();
+        engine
+            .claim_dispatch(NOW, intent.command_id)
+            .expect("handoff")
+            .consume(NOW)
+            .expect("live");
+        engine
+            .step(
+                NOW,
+                InboundEvent::BusTimedOut {
+                    command_id: intent.command_id,
+                },
+                &mut output,
+            )
+            .expect("timeout");
+        output.clear();
+    }
+    for expected in [1_u64, 2] {
+        engine
+            .step(NOW, InboundEvent::Tick, &mut output)
+            .expect("tick must always renew the watchdog");
+        assert_eq!(
+            output.as_slice(),
+            &[
+                OutboundCommand::RenewWatchdog { now_mono_ns: NOW },
+                OutboundCommand::ReconcileExternal {
+                    command_id: CommandId::try_new(expected).expect("id"),
+                },
+            ]
+        );
+        output.clear();
+    }
 }
 
 #[test]
@@ -399,8 +454,8 @@ fn recorded_actions_replay_bit_exact_and_detect_tampering() {
 const OUTBOX_CAPACITY: usize = 2;
 
 /// Drive every hot-path branch once: submit, durable confirmation, dispatch handoff, timeout,
-/// ambiguous reconciliation on tick, confirmation, nominal tick, arena exhaustion and outbox
-/// exhaustion.
+/// paced ambiguous reconciliation on tick, confirmation, nominal tick, arena exhaustion and
+/// outbox exhaustion.
 #[cfg(not(miri))]
 fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
     let command_id = intent.command_id;
@@ -417,10 +472,13 @@ fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
     engine
         .step(NOW, InboundEvent::BusTimedOut { command_id }, output)
         .expect("timeout");
-    // The timeout query stays queued so this tick must roll back its partial batch.
+    // The timeout query occupies one slot; the tick renews the watchdog in the other.
+    engine
+        .step(NOW, InboundEvent::Tick, output)
+        .expect("renewal precedes reconciliation");
     let err = engine
         .step(NOW, InboundEvent::Tick, output)
-        .expect_err("outbox full during tick");
+        .expect_err("full outbox rejects the tick");
     assert_eq!(err.kind(), ErrorKind::OutboxFull);
     output.clear();
     engine
@@ -434,21 +492,155 @@ fn run_hot_path(engine: &mut Engine, output: &mut Outbox, intent: Intent) {
         .step(NOW, InboundEvent::Tick, output)
         .expect("nominal tick");
     output.clear();
+    // The sealed command released its slot, so the next command is admitted.
     let second = InboundEvent::SubmitActuation(Intent {
         command_id: CommandId::try_new(2).expect("second id"),
         ..intent
     });
-    let err = engine.step(NOW, second, output).expect_err("arena full");
+    engine
+        .step(NOW, second, output)
+        .expect("reclaimed slot admits a new command");
+    output.clear();
+    // The single slot is occupied again: a third command is rejected by the arena.
+    let third = InboundEvent::SubmitActuation(Intent {
+        command_id: CommandId::try_new(3).expect("third id"),
+        ..intent
+    });
+    let err = engine.step(NOW, third, output).expect_err("arena full");
     assert_eq!(err.kind(), ErrorKind::Domain);
+    // A full outbox is rejected before the arena is consulted.
     output
         .push(OutboundCommand::RenewWatchdog { now_mono_ns: NOW })
         .expect("fill outbox");
     output
         .push(OutboundCommand::RenewWatchdog { now_mono_ns: NOW })
         .expect("fill outbox");
-    let err = engine.step(NOW, second, output).expect_err("outbox full");
+    let err = engine.step(NOW, third, output).expect_err("outbox full");
     assert_eq!(err.kind(), ErrorKind::OutboxFull);
     output.clear();
+}
+
+/// [INV-ENG-06] Completed commands release their slots, so a one-slot arena sustains a long life.
+#[test]
+fn completed_commands_release_slots_for_lifetime_throughput() {
+    let mut engine = Engine::new(EngineConfig::try_new(1, 1_000).expect("bounds"));
+    engine.arm_nominal(NOW).expect("initial lease");
+    let mut output = Outbox::with_capacity_exact(2);
+    for raw in 1..=8_u64 {
+        let intent = Intent {
+            command_id: CommandId::try_new(raw).expect("id"),
+            step_mm: Millimeters::try_new(1).expect("bounded"),
+            command_hash: Digest::new([u8::try_from(raw).expect("id fits"); 32]),
+        };
+        engine
+            .step(NOW, InboundEvent::SubmitActuation(intent), &mut output)
+            .expect("reclaimed slot admits the next command");
+        output.clear();
+        engine
+            .step(NOW, InboundEvent::IntentPersisted(intent), &mut output)
+            .expect("persist");
+        output.clear();
+        engine
+            .claim_dispatch(NOW, intent.command_id)
+            .expect("claim")
+            .consume(NOW)
+            .expect("live permit");
+        engine
+            .step(
+                NOW,
+                InboundEvent::BusConfirmed {
+                    command_id: intent.command_id,
+                },
+                &mut output,
+            )
+            .expect("seal");
+        assert_eq!(output.as_slice(), []);
+    }
+}
+
+/// [INV-ENG-06] A stale notification for a reclaimed command cannot reach its reused slot.
+#[test]
+fn stale_notification_after_reclamation_fails_closed() {
+    let mut engine = Engine::new(EngineConfig::try_new(1, 1_000).expect("bounds"));
+    engine.arm_nominal(NOW).expect("initial lease");
+    let mut output = Outbox::with_capacity_exact(2);
+    let first = Intent {
+        command_id: CommandId::try_new(1).expect("id"),
+        step_mm: Millimeters::try_new(1).expect("bounded"),
+        command_hash: Digest::new([1; 32]),
+    };
+    engine
+        .step(NOW, InboundEvent::SubmitActuation(first), &mut output)
+        .expect("submit");
+    output.clear();
+    engine
+        .step(NOW, InboundEvent::IntentPersisted(first), &mut output)
+        .expect("persist");
+    output.clear();
+    engine
+        .claim_dispatch(NOW, first.command_id)
+        .expect("claim")
+        .consume(NOW)
+        .expect("live permit");
+    engine
+        .step(
+            NOW,
+            InboundEvent::BusTimedOut {
+                command_id: first.command_id,
+            },
+            &mut output,
+        )
+        .expect("timeout");
+    output.clear();
+    engine
+        .step(
+            NOW,
+            InboundEvent::BusConfirmed {
+                command_id: first.command_id,
+            },
+            &mut output,
+        )
+        .expect("seal");
+    let second = Intent {
+        command_id: CommandId::try_new(2).expect("id"),
+        command_hash: Digest::new([2; 32]),
+        ..first
+    };
+    engine
+        .step(NOW, InboundEvent::SubmitActuation(second), &mut output)
+        .expect("released slot is reused");
+    output.clear();
+    for stale in [
+        InboundEvent::BusConfirmed {
+            command_id: first.command_id,
+        },
+        InboundEvent::BusTimedOut {
+            command_id: first.command_id,
+        },
+    ] {
+        let err = engine
+            .step(NOW, stale, &mut output)
+            .expect_err("stale notification must fail closed");
+        assert_eq!(err.kind(), ErrorKind::UnknownCommand);
+    }
+    engine
+        .step(NOW, InboundEvent::IntentPersisted(second), &mut output)
+        .expect("live command persists");
+    output.clear();
+    engine
+        .claim_dispatch(NOW, second.command_id)
+        .expect("live claim")
+        .consume(NOW)
+        .expect("live permit");
+    engine
+        .step(
+            NOW,
+            InboundEvent::BusConfirmed {
+                command_id: second.command_id,
+            },
+            &mut output,
+        )
+        .expect("live command seals");
 }
 
 /// Whether no parallel test can allocate inside the measured section.

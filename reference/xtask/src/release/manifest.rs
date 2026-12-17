@@ -54,6 +54,16 @@ pub(super) fn write_json(path: &Path, value: &Value) -> Result<(), Error> {
     })
 }
 
+/// Record one artifact digest in a manifest's `checks` object.
+pub(super) fn record_check(manifest: &mut Value, name: &str, digest: String) -> Result<(), Error> {
+    let checks = manifest
+        .get_mut("checks")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| invalid("release evidence has no `checks` object"))?;
+    checks.insert(name.to_owned(), Value::String(digest));
+    Ok(())
+}
+
 /// Pure comparison of a recorded manifest against freshly collected evidence.
 ///
 /// Every required field and every digest entry expected from the current evidence

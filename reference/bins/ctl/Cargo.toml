@@ -24,6 +24,8 @@ rustix.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Why: Round-trip escaped envelopes through a real JSON parser in output tests ([CLI-02]).
+serde_json.workspace = true
 tempfile.workspace = true
 test-support.workspace = true
 

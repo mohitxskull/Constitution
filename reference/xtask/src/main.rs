@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use cargo_metadata::MetadataCommand;
+use cargo_metadata::{Metadata, MetadataCommand};
 
 use crate::error::{Error, ErrorKind};
 
@@ -77,7 +77,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn workspace_root() -> PathBuf {
+pub(crate) fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir
         .parent()
@@ -285,13 +285,17 @@ fn reproducible_error(detail: impl Into<String>) -> Error {
     )
 }
 
-/// Derive the Cargo home from resolved registry package paths without reading the environment.
-fn cargo_home(root: &Path) -> Result<PathBuf, Error> {
-    let metadata = MetadataCommand::new()
+/// Resolve the locked offline workspace graph without reading the environment.
+fn workspace_metadata(root: &Path) -> Result<Metadata, Error> {
+    MetadataCommand::new()
         .current_dir(root)
         .other_options(vec!["--offline".to_owned(), "--locked".to_owned()])
         .exec()
-        .map_err(|err| reproducible_error(format!("cargo metadata failed: {err}")))?;
+        .map_err(|err| reproducible_error(format!("cargo metadata failed: {err}")))
+}
+
+/// Derive the Cargo home from resolved registry package paths without reading the environment.
+fn cargo_home(metadata: &Metadata) -> Result<PathBuf, Error> {
     for package in &metadata.packages {
         if package.source.is_none() {
             continue;
@@ -310,6 +314,8 @@ fn cargo_home(root: &Path) -> Result<PathBuf, Error> {
 }
 
 fn run_reproducible(root: &Path) -> Result<(), Error> {
+    release::require_clean(root)?;
+    let metadata = workspace_metadata(root)?;
     let epoch = Command::new("git")
         .current_dir(root)
         .args(["show", "-s", "--format=%ct", "HEAD"])
@@ -320,8 +326,12 @@ fn run_reproducible(root: &Path) -> Result<(), Error> {
     }
     let epoch = String::from_utf8_lossy(&epoch.stdout).trim().to_owned();
     let source = root.to_str().unwrap_or(".");
-    let registry_home = cargo_home(root)?;
-    for package in ["demo-ctl", "demo-replay"] {
+    let registry_home = cargo_home(&metadata)?;
+    let binaries = release::binaries(&metadata);
+    if binaries.is_empty() {
+        return Err(reproducible_error("no workspace binaries to reproduce"));
+    }
+    for (package, executables) in &binaries {
         let mut digests = Vec::new();
         for target in ["target/reproducible-a", "target/reproducible-b"] {
             let target_dir = root.join(target);
@@ -346,10 +356,14 @@ fn run_reproducible(root: &Path) -> Result<(), Error> {
                     target_dir.display()
                 )));
             }
-            let binary = target_dir.join(format!("release/{package}"));
-            let bytes = std::fs::read(&binary)
-                .map_err(|err| reproducible_error(format!("read binary: {err}")))?;
-            digests.push(bytes);
+            let mut produced = Vec::new();
+            for executable in executables {
+                let binary = target_dir.join(format!("release/{executable}"));
+                produced.push(std::fs::read(&binary).map_err(|err| {
+                    reproducible_error(format!("read {}: {err}", binary.display()))
+                })?);
+            }
+            digests.push(produced);
         }
         if digests.first() != digests.get(1) {
             return Err(reproducible_error(format!(
@@ -367,18 +381,14 @@ fn run_ci(root: &Path) -> Result<(), Error> {
     release::api::check(root)?;
     run_coverage(root)?;
     run_fuzz(root, false)?;
-    run_command(
-        root,
-        "cargo",
-        &[
-            "build",
-            "--locked",
-            "--offline",
-            "--release",
-            "-p",
-            "demo-ctl",
-        ],
-    )?;
+    let metadata = workspace_metadata(root)?;
+    let binaries = release::binaries(&metadata);
+    let mut build = vec!["build", "--locked", "--offline", "--release"];
+    for package in binaries.keys() {
+        build.push("-p");
+        build.push(package);
+    }
+    run_command(root, "cargo", &build)?;
     Ok(())
 }
 

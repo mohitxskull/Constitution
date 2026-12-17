@@ -12,6 +12,9 @@
 //!   intent only during a live lease and before any halt.
 //! - `[INV-ENG-05]`: [`Engine::arm_nominal`] retains a [`StartupReport`] only after every
 //!   engine-internal POST check passes; a rejected arm preserves the previous report.
+//! - `[INV-ENG-06]`: A command is reclaimed from the arena and ordered index only after its
+//!   lifecycle seals in a terminal state with no pending authority, so `active_slots_max`
+//!   bounds concurrent commands rather than lifetime throughput and stale handles fail closed.
 //! - `[HAZ-ENG-01]`: duplicate bus ACK releases a second permit; control `[INV-ENG-04]`.
 //!
 //! # Threat Model
@@ -22,7 +25,7 @@
 //! # Resource Budget
 //!
 //! Both the arena and the ordered index reserve `active_slots_max` entries at startup; hot-path
-//! insertion performs zero heap allocations and generations never wrap.
+//! insertion and reclamation perform zero heap allocations and generations never wrap.
 //!
 //! # Design Decisions
 //!
@@ -35,6 +38,10 @@
 //!   storage durability pragmas, schema checksums, the latest audit-checkpoint signature, disk
 //!   headroom, and crypto known-answer tests; this reference demonstrates only the
 //!   engine-internal half, so a successful arm here is necessary but not sufficient.
+//! - Terminal commands are reclaimed from the bounded active set, and the durable store owns
+//!   [`demo_core::CommandId`] idempotency across the command's whole life, so forgetting a
+//!   sealed command cannot authorize a second effect. Rejected alternative: retaining
+//!   terminal records, which turns `active_slots_max` into a lifetime throughput cap.
 
 pub(crate) mod config;
 pub(crate) mod error;

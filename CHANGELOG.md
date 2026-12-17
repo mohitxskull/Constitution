@@ -3,6 +3,7 @@
 All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 
 ## Unreleased
+- Squashed the flight-journal SQL migration history into a single `flight_0001_initial.sql` containing the audit and checkpoint schema, triggers and indexes, and removed the retired `flight_0002_audit.sql`/`flight_0003_checkpoint.sql`. Existing flight databases are intentionally incompatible and must be regenerated, not upgraded: in-place retrofit is not a conforming use, and `demo-migrate` fails closed on their recorded checksums or newer `user_version`.
 - Product toolchain moved to Rust 1.100.1 (MSRV 1.100): two new Clippy lints fixed at the root, one changed trybuild snapshot regenerated, and the floating Miri nightly updated past the new MSRV.
 - Added `cargo-vet` with Mozilla/Google/Bytecode Alliance audit imports (23 crates fully audited, 86 explicit exemptions) and wired `cargo vet --locked` into `verify`.
 - Updated `cargo-deny` for 0.22.3 (the old `@=` package spec is rejected) and added `[SEC-08]` bans for SHA-1, MD5, MD4, DES, ECB and RC4.

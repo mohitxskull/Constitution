@@ -5,14 +5,14 @@
 
 use core::fmt;
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use demo_ports::Error;
 
 use crate::error::INVALID;
 
-use super::custody::owner_only_regular;
+use super::custody::{open_owner_only, open_owner_only_append, validate_owner_only};
 
 /// Bytes per witness record: 8-byte big-endian sequence, 32-byte hash, 32-byte MAC.
 const RECORD_BYTES: usize = 72;
@@ -73,7 +73,10 @@ impl WitnessRecord {
 ///
 /// The file is an ordinary owner-only regular file; this type never rewrites an
 /// existing record. `anchor` appends and durably syncs, while `latest` rejects a
-/// truncated or malformed tail instead of silently trusting a prefix.
+/// truncated or malformed tail instead of silently trusting a prefix. Every
+/// operation opens one descriptor without following a final symlink, validates
+/// it by `fstat`, and reads or writes through that same descriptor, so the path
+/// cannot be swapped between a custody check and its use.
 #[derive(Debug)]
 pub struct AuditWitness {
     path: PathBuf,
@@ -87,15 +90,14 @@ impl AuditWitness {
     /// Rejects an existing path, a non-regular target or unsafe permissions.
     pub fn create(path: &Path) -> Result<Self, Error> {
         let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
+        options.read(true).append(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
         let file = options.open(path).map_err(|_| INVALID)?;
-        drop(file);
-        owner_only_regular(path)?;
+        validate_owner_only(&file)?;
         Ok(Self {
             path: path.to_path_buf(),
         })
@@ -107,9 +109,7 @@ impl AuditWitness {
     ///
     /// Rejects a missing file, a symlink or non-regular file, or group/other bits.
     pub fn open(path: &Path) -> Result<Self, Error> {
-        owner_only_regular(path)?;
-        let file = File::open(path).map_err(|_| INVALID)?;
-        drop(file);
+        drop(open_owner_only(path)?);
         Ok(Self {
             path: path.to_path_buf(),
         })
@@ -117,29 +117,38 @@ impl AuditWitness {
 
     /// Append one checkpoint record, then fsync the file and its parent directory.
     ///
+    /// The new sequence must be strictly greater than the last complete record,
+    /// and the whole 72-byte record is written with one `write_all` so a crash
+    /// cannot interleave a fresh prefix with an older tail. The monotonic check
+    /// and the append share one validated descriptor.
+    ///
     /// # Errors
     ///
-    /// Rejects a non-owner-only witness or a failed durable append.
+    /// Rejects a non-owner-only witness, a non-monotonic sequence, a torn or
+    /// malformed existing tail, or a failed durable append.
     pub fn anchor(
         &mut self,
         sequence: i64,
         entry_hash: &[u8; HASH_BYTES],
         mac: &[u8; HASH_BYTES],
     ) -> Result<(), Error> {
-        owner_only_regular(&self.path)?;
+        let file = open_owner_only_append(&self.path)?;
         let sequence = u64::try_from(sequence).map_err(|_| INVALID)?;
         if sequence == 0 {
             return Err(INVALID);
         }
-        let mut file = OpenOptions::new()
-            .append(true)
-            .open(&self.path)
-            .map_err(|_| INVALID)?;
-        file.write_all(&sequence.to_be_bytes())
-            .map_err(|_| INVALID)?;
-        file.write_all(entry_hash).map_err(|_| INVALID)?;
-        file.write_all(mac).map_err(|_| INVALID)?;
-        file.flush().map_err(|_| INVALID)?;
+        let latest = parse(&read_all(&file)?)?.map_or(0, WitnessRecord::sequence);
+        if sequence <= latest {
+            return Err(INVALID);
+        }
+        let mut record = [0_u8; RECORD_BYTES];
+        let (sequence_bytes, rest) = record.split_at_mut(SEQUENCE_BYTES);
+        let (hash_bytes, mac_bytes) = rest.split_at_mut(HASH_BYTES);
+        sequence_bytes.copy_from_slice(&sequence.to_be_bytes());
+        hash_bytes.copy_from_slice(entry_hash);
+        mac_bytes.copy_from_slice(mac);
+        (&file).write_all(&record).map_err(|_| INVALID)?;
+        (&file).flush().map_err(|_| INVALID)?;
         file.sync_all().map_err(|_| INVALID)?;
         sync_parent(&self.path)
     }
@@ -151,14 +160,18 @@ impl AuditWitness {
     /// Rejects an unsafe witness file or any tail that is not a complete,
     /// strictly increasing record sequence.
     pub fn latest(&self) -> Result<Option<WitnessRecord>, Error> {
-        owner_only_regular(&self.path)?;
-        let mut bytes = Vec::new();
-        File::open(&self.path)
-            .map_err(|_| INVALID)?
-            .read_to_end(&mut bytes)
-            .map_err(|_| INVALID)?;
-        parse(&bytes)
+        let file = open_owner_only(&self.path)?;
+        parse(&read_all(&file)?)
     }
+}
+
+/// Read the whole witness through `file` without reopening its path.
+fn read_all(file: &File) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    let mut handle = file;
+    handle.seek(SeekFrom::Start(0)).map_err(|_| INVALID)?;
+    handle.read_to_end(&mut bytes).map_err(|_| INVALID)?;
+    Ok(bytes)
 }
 
 impl CheckpointWitness for AuditWitness {

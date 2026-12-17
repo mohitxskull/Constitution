@@ -23,6 +23,6 @@ pub use metric::{
 pub use simulation::run_seeded_simulation;
 #[doc(inline)]
 pub use telemetry::{
-    DrainSummary, EmitOutcome, OverflowPolicy, Severity, TELEMETRY_CAPACITY_MAX, TelemetryRecord,
-    TelemetryRing,
+    DrainSummary, EmitOutcome, OverflowPolicy, Severity, TELEMETRY_CAPACITY_MAX, TelemetryDrain,
+    TelemetryProducer, TelemetryRecord, TelemetryRing,
 };

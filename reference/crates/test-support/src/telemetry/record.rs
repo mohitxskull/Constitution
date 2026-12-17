@@ -39,7 +39,7 @@ pub struct TelemetryRecord {
 const _: () = assert!(core::mem::size_of::<TelemetryRecord>() <= 24);
 
 impl TelemetryRecord {
-    /// Build a record; `TelemetryRing::emit` stamps `sequence` monotonically on admission.
+    /// Build a record; `TelemetryProducer::emit` stamps `sequence` monotonically on admission.
     #[must_use]
     pub const fn new(severity: Severity, code: u16, value: u64, sequence: u64) -> Self {
         Self {

@@ -102,8 +102,8 @@ pub(crate) struct PostOutcome {
 /// # Errors
 ///
 /// Returns [`ErrorKind::AuthorityDenied`] outside [`OperatingMode::SafeHold`] or on a
-/// regressing clock, and [`ErrorKind::Domain`] for zero bounds, unequal capacities, or an
-/// unrepresentable lease deadline.
+/// regressing clock, and [`ErrorKind::Domain`] for zero bounds, arena or command-index
+/// capacity differing from `active_slots_max`, or an unrepresentable lease deadline.
 pub(crate) fn check(inputs: PostInputs) -> Result<PostOutcome, Error> {
     if inputs.mode != OperatingMode::SafeHold {
         return Err(Error::new(ErrorKind::AuthorityDenied, inputs.now.as_u64()));
@@ -114,10 +114,12 @@ pub(crate) fn check(inputs: PostInputs) -> Result<PostOutcome, Error> {
     if inputs.active_slots_max == 0 || inputs.watchdog_lease_ns_max == 0 {
         return Err(Error::new(ErrorKind::Domain, 0));
     }
-    if inputs.arena_capacity_slots != inputs.index_capacity_slots {
+    if inputs.arena_capacity_slots != inputs.active_slots_max
+        || inputs.index_capacity_slots != inputs.active_slots_max
+    {
         return Err(Error::new(
             ErrorKind::Domain,
-            u64::from(inputs.arena_capacity_slots),
+            u64::from(inputs.active_slots_max),
         ));
     }
     let lease = WatchdogLease::confirmed(inputs.now, inputs.watchdog_lease_ns_max)?;
@@ -196,6 +198,20 @@ mod tests {
             (
                 PostInputs {
                     index_capacity_slots: 3,
+                    ..inputs()
+                },
+                ErrorKind::Domain,
+            ),
+            (
+                PostInputs {
+                    arena_capacity_slots: 3,
+                    ..inputs()
+                },
+                ErrorKind::Domain,
+            ),
+            (
+                PostInputs {
+                    index_capacity_slots: 1,
                     ..inputs()
                 },
                 ErrorKind::Domain,

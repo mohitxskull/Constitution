@@ -77,22 +77,37 @@ pub(crate) fn sign(arguments: &[String]) -> Result<(), Error> {
     ))
 }
 
-/// Verify `<manifest>.sig` against an allowed-signers file and identity.
+/// Verify `<manifest>.sig` against an allowed-signers file, identity, and artifact digests.
 ///
 /// # Errors
 ///
 /// Returns a `[GOV-04]` diagnostic for malformed options, a missing signature,
-/// unreadable inputs, or an identity, namespace, or digest mismatch.
+/// unreadable inputs, an identity, namespace, or digest mismatch, or a manifest
+/// that does not match the current workspace artifacts.
 pub(crate) fn verify(arguments: &[String]) -> Result<(), Error> {
     let options = options(arguments, &["manifest", "allowed-signers", "identity"])?;
     let manifest = PathBuf::from(required(&options, "manifest")?);
     let allowed = PathBuf::from(required(&options, "allowed-signers")?);
     let identity = required(&options, "identity")?;
-    regular(&manifest, "manifest")?;
-    regular(&allowed, "allowed-signers")?;
-    let signature = signature_path(&manifest);
+    verify_signature(&manifest, &allowed, &identity)?;
+    verify_evidence(&manifest, &crate::workspace_root())?;
+    report(&format!(
+        "verified {} for identity `{identity}` in namespace `{NAMESPACE}` and its artifact digests",
+        manifest.display()
+    ))
+}
+
+/// Check the detached SSH signature over the exact manifest bytes.
+pub(super) fn verify_signature(
+    manifest: &Path,
+    allowed: &Path,
+    identity: &str,
+) -> Result<(), Error> {
+    regular(manifest, "manifest")?;
+    regular(allowed, "allowed-signers")?;
+    let signature = signature_path(manifest);
     regular(&signature, "signature")?;
-    let input = File::open(&manifest).map_err(|err| {
+    let input = File::open(manifest).map_err(|err| {
         policy(
             format!("cannot read {}: {err}", manifest.display()),
             "check manifest permissions",
@@ -100,8 +115,8 @@ pub(crate) fn verify(arguments: &[String]) -> Result<(), Error> {
     })?;
     let output = Command::new("ssh-keygen")
         .args(["-Y", "verify", "-f"])
-        .arg(&allowed)
-        .args(["-I", &identity, "-n", NAMESPACE, "-s"])
+        .arg(allowed)
+        .args(["-I", identity, "-n", NAMESPACE, "-s"])
         .arg(&signature)
         .stdin(Stdio::from(input))
         .output()
@@ -121,10 +136,18 @@ pub(crate) fn verify(arguments: &[String]) -> Result<(), Error> {
             "re-sign the exact manifest with the release key and verify against the allowed-signers file",
         ));
     }
-    report(&format!(
-        "verified {} for identity `{identity}` in namespace `{NAMESPACE}`",
-        manifest.display()
-    ))
+    Ok(())
+}
+
+/// Recompute current evidence and require every recorded digest to match it.
+fn verify_evidence(manifest: &Path, root: &Path) -> Result<(), Error> {
+    let recorded = super::manifest::read_json(manifest)?;
+    let metadata = super::evidence::metadata(root)?;
+    let mut current = super::evidence::collect(root, &metadata)?;
+    let sbom = root.join(super::SBOM_CHECK);
+    let digest = super::evidence::digest(&sbom)?;
+    super::manifest::record_check(&mut current, super::SBOM_CHECK, digest)?;
+    super::manifest::verify(&recorded, &current)
 }
 
 /// Parse `--flag value` pairs, rejecting unknown or repeated flags.

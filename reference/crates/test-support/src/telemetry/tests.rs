@@ -1,32 +1,52 @@
-//! `[INV-TELEMETRY-01..03]` Non-blocking production, overflow taxonomy and exact accounting.
+//! `[INV-TELEMETRY-01..04]` Non-blocking production, overflow taxonomy and exact accounting.
 
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
 use super::{
-    DrainSummary, EmitOutcome, OverflowPolicy, Severity, TELEMETRY_CAPACITY_MAX, TelemetryRecord,
-    TelemetryRing,
+    DrainSummary, EmitOutcome, OverflowPolicy, Severity, TELEMETRY_CAPACITY_MAX, TelemetryDrain,
+    TelemetryRecord, TelemetryRing,
 };
 
 fn telemetry_ring(capacity: usize, policy: OverflowPolicy) -> TelemetryRing {
     TelemetryRing::new(capacity, policy)
 }
 
+/// Extract the stamped sequence from one formatted record line.
+fn sequence_of(line: &str) -> u64 {
+    line.rsplit_once("sequence=")
+        .expect("formatted record has a sequence field")
+        .1
+        .parse()
+        .expect("sequence is a decimal u64")
+}
+
+/// Extract the scalar value from one formatted record line.
+fn value_of(line: &str) -> u64 {
+    line.rsplit_once("value=")
+        .expect("formatted record has a value field")
+        .1
+        .split_whitespace()
+        .next()
+        .expect("value is followed by a space")
+        .parse()
+        .expect("value is a decimal u64")
+}
+
 /// Drain every retained record and extract the stamped sequences from the formatted lines.
 fn drain_sequences(ring: &TelemetryRing) -> (Vec<u64>, DrainSummary) {
     let mut output = String::new();
     let summary = ring.drain(&mut output).expect("string sink cannot fail");
-    let sequences = output
-        .lines()
-        .map(|line| {
-            line.rsplit_once("sequence=")
-                .expect("formatted record has a sequence field")
-                .1
-                .parse()
-                .expect("sequence is a decimal u64")
-        })
-        .collect();
-    (sequences, summary)
+    (output.lines().map(sequence_of).collect(), summary)
+}
+
+/// Drain a split drain handle into a `String` and extract the stamped sequences.
+fn drain_handle_sequences(drain: &TelemetryDrain) -> (Vec<u64>, DrainSummary) {
+    let mut output = String::new();
+    let summary = drain.drain(&mut output).expect("string sink cannot fail");
+    (output.lines().map(sequence_of).collect(), summary)
 }
 
 /// [INV-TELEMETRY-01] A stalled drain never blocks the producer: production returns within
@@ -58,6 +78,177 @@ fn stalled_drain_never_blocks_producer() {
         assert_eq!(summary.drained(), 1);
         assert_eq!(summary.dropped(), 64);
     });
+}
+
+/// [INV-TELEMETRY-01] [SEC-06] A producer and a drain on different threads lose no record.
+///
+/// The producer retries every visible rejection, so each value is admitted exactly once, and
+/// the drain must observe the full admission order while it runs concurrently.
+#[test]
+fn split_producer_and_drain_lose_no_records() {
+    const TOTAL: u64 = 2_000;
+    let ring = telemetry_ring(8, OverflowPolicy::RejectAtIngress);
+    let (producer, drain) = ring.split();
+    let done = AtomicBool::new(false);
+    let done = &done;
+    std::thread::scope(|scope| {
+        let producer_thread = scope.spawn(move || {
+            let mut accepted = 0_u64;
+            let mut rejected = 0_u64;
+            for value in 0..TOTAL {
+                loop {
+                    match producer.emit(Severity::Info, 1, value) {
+                        EmitOutcome::Accepted(_) => {
+                            accepted = accepted.saturating_add(1);
+                            break;
+                        }
+                        EmitOutcome::Rejected(_) => {
+                            rejected = rejected.saturating_add(1);
+                            std::thread::yield_now();
+                        }
+                        EmitOutcome::Coalesced { .. } | EmitOutcome::Halted(_) => {
+                            assert_ne!(
+                                producer.policy(),
+                                OverflowPolicy::RejectAtIngress,
+                                "RejectAtIngress never coalesces or halts"
+                            );
+                        }
+                    }
+                }
+            }
+            done.store(true, Ordering::SeqCst);
+            (accepted, rejected)
+        });
+        let drain_thread = scope.spawn(move || {
+            let mut output = String::new();
+            loop {
+                let summary = drain.drain(&mut output).expect("string sink cannot fail");
+                if done.load(Ordering::SeqCst) {
+                    // Close the empty-check/done-check race: no send can follow the flag.
+                    let final_summary = drain.drain(&mut output).expect("string sink cannot fail");
+                    if final_summary.drained() == 0 {
+                        return (output, final_summary);
+                    }
+                } else if summary.drained() == 0 {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        let (accepted, rejected) = producer_thread.join().expect("producer completes");
+        let (output, summary) = drain_thread.join().expect("drain completes");
+        assert_eq!(accepted, TOTAL);
+        assert_eq!(
+            summary.dropped(),
+            rejected,
+            "every rejection is counted once"
+        );
+        let values: Vec<u64> = output.lines().map(value_of).collect();
+        assert_eq!(
+            values,
+            (0..TOTAL).collect::<Vec<u64>>(),
+            "no record is lost or reordered"
+        );
+    });
+}
+
+/// Test sink that accepts lines until its budget is exhausted, then fails every write.
+struct LineLimitedSink {
+    text: String,
+    lines_left: usize,
+}
+
+impl LineLimitedSink {
+    fn new(lines_left: usize) -> Self {
+        Self {
+            text: String::new(),
+            lines_left,
+        }
+    }
+}
+
+impl fmt::Write for LineLimitedSink {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if self.lines_left == 0 {
+            return Err(fmt::Error);
+        }
+        self.text.push_str(text);
+        self.lines_left = self.lines_left.saturating_sub(text.matches('\n').count());
+        Ok(())
+    }
+}
+
+/// [INV-TELEMETRY-04] A sink error retains the failed record and every queued record.
+#[test]
+fn sink_error_retains_records_for_the_next_drain() {
+    let ring = telemetry_ring(4, OverflowPolicy::RejectAtIngress);
+    for value in 1..=3 {
+        assert!(matches!(
+            ring.emit(Severity::Info, 1, value),
+            EmitOutcome::Accepted(_)
+        ));
+    }
+    let (_, drain) = ring.split();
+    let mut failing = LineLimitedSink::new(1);
+    assert_eq!(drain.drain(&mut failing), Err(fmt::Error));
+    assert_eq!(
+        failing.text.lines().count(),
+        1,
+        "the first record was written"
+    );
+
+    let mut still_failing = LineLimitedSink::new(0);
+    assert_eq!(
+        drain.drain(&mut still_failing),
+        Err(fmt::Error),
+        "the retained record is retried before any queued record"
+    );
+
+    let (sequences, summary) = drain_handle_sequences(&drain);
+    assert_eq!(sequences, [2, 3], "the failed record is not lost");
+    assert_eq!(summary.drained(), 2);
+    assert_eq!(summary.dropped(), 0, "a sink error is not a drop");
+}
+
+/// [INV-TELEMETRY-04] Dropping a drain with a pending record counts it as a drop.
+#[test]
+fn dropping_a_drain_counts_its_pending_record() {
+    let ring = telemetry_ring(2, OverflowPolicy::RejectAtIngress);
+    assert!(matches!(
+        ring.emit(Severity::Info, 1, 7),
+        EmitOutcome::Accepted(_)
+    ));
+    let (producer, drain) = ring.split();
+    let mut failing = LineLimitedSink::new(0);
+    assert_eq!(drain.drain(&mut failing), Err(fmt::Error));
+    assert_eq!(producer.dropped(), 0, "pending is not lost yet");
+    drop(drain);
+    assert_eq!(
+        producer.dropped(),
+        1,
+        "dropping the drain counts its pending record"
+    );
+}
+
+/// [INV-TELEMETRY-02] `CoalesceLatest` keeps its eviction semantics after splitting.
+#[test]
+fn split_coalesce_latest_evicts_the_oldest_record() {
+    let ring = telemetry_ring(1, OverflowPolicy::CoalesceLatest);
+    let (producer, drain) = ring.split();
+    assert!(matches!(
+        producer.emit(Severity::Info, 1, 10),
+        EmitOutcome::Accepted(_)
+    ));
+    assert_eq!(
+        producer.emit(Severity::Warning, 2, 11),
+        EmitOutcome::Coalesced {
+            retained: TelemetryRecord::new(Severity::Warning, 2, 11, 2),
+            evicted: TelemetryRecord::new(Severity::Info, 1, 10, 1),
+        }
+    );
+    assert_eq!(producer.dropped(), 1);
+    let (sequences, summary) = drain_handle_sequences(&drain);
+    assert_eq!(sequences, [2]);
+    assert_eq!(summary.dropped(), 1);
 }
 
 /// [INV-TELEMETRY-02] `RejectAtIngress` returns the exact rejected record and keeps the prefix.

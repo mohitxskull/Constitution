@@ -23,18 +23,24 @@ use std::path::Path;
 use crate::error::Error;
 
 #[doc(inline)]
+pub(crate) use evidence::{binaries, require_clean};
+#[doc(inline)]
 pub(crate) use signing::{sign, verify};
+
+/// Workspace-relative SBOM path; its digest is part of the signed manifest.
+const SBOM_CHECK: &str = "target/release/sbom.cdx.json";
 
 /// Collect release evidence, write the manifest and SBOM, then verify the manifest.
 ///
 /// # Errors
 ///
-/// Returns a `[GOV-04]` diagnostic when the reproducible binaries are absent, a
-/// required artifact cannot be hashed, metadata cannot be resolved, or the written
-/// manifest does not match the collected evidence.
+/// Returns a `[GOV-04]` diagnostic when the working tree is dirty, the
+/// reproducible binaries are absent, a required artifact cannot be hashed,
+/// metadata cannot be resolved, or the written manifest does not match the
+/// collected evidence.
 pub fn run(root: &Path) -> Result<(), Error> {
     let metadata = evidence::metadata(root)?;
-    let current = evidence::collect(root, &metadata)?;
+    let mut current = evidence::collect(root, &metadata)?;
     let output_dir = root.join("target/release");
     fs::create_dir_all(&output_dir).map_err(|err| {
         error::tool_failure(
@@ -43,9 +49,10 @@ pub fn run(root: &Path) -> Result<(), Error> {
         )
     })?;
     let manifest_path = output_dir.join("manifest.json");
-    let sbom_path = output_dir.join("sbom.cdx.json");
-    manifest::write_json(&manifest_path, &current)?;
+    let sbom_path = root.join(SBOM_CHECK);
     manifest::write_json(&sbom_path, &sbom::build(&metadata))?;
+    manifest::record_check(&mut current, SBOM_CHECK, evidence::digest(&sbom_path)?)?;
+    manifest::write_json(&manifest_path, &current)?;
     let recorded = manifest::read_json(&manifest_path)?;
     manifest::verify(&recorded, &current)?;
     manifest::announce(&manifest_path, &sbom_path)

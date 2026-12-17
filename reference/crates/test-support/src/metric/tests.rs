@@ -25,16 +25,33 @@ fn all_labels() -> [Label; 8] {
     ]
 }
 
+/// Strictly ordered label pairs: the canonical two-label identities of the closed vocabulary.
+fn ordered_label_pairs() -> Vec<[Label; 2]> {
+    let mut pairs = Vec::new();
+    for first in all_labels() {
+        for second in all_labels() {
+            if first >= second {
+                continue;
+            }
+            pairs.push([first, second]);
+        }
+    }
+    pairs
+}
+
 /// Every distinct `(metric, label set)` identity the closed vocabulary can produce.
+///
+/// Enumerates canonical sets only: single labels plus strictly ordered pairs, so no two
+/// entries collapse to the same identity after label canonicalization.
 fn distinct_series() -> Vec<(Metric, Vec<Label>)> {
     let mut distinct = Vec::new();
     for metric in all_metrics() {
         distinct.push((metric, Vec::new()));
-        for first in all_labels() {
-            distinct.push((metric, vec![first]));
-            for second in all_labels() {
-                distinct.push((metric, vec![first, second]));
-            }
+        for label in all_labels() {
+            distinct.push((metric, vec![label]));
+        }
+        for pair in ordered_label_pairs() {
+            distinct.push((metric, pair.to_vec()));
         }
     }
     distinct
@@ -217,6 +234,69 @@ fn string_cannot_be_a_label() {
             Label::Severity(severity) => format!("severity={severity}"),
         };
         assert_ne!(rendered, "");
+    }
+}
+
+/// [INV-METRIC-01] Equal label sets share one canonical identity regardless of input order.
+#[test]
+fn label_set_canonicalizes_order_and_duplicates() {
+    let outcome = Label::Outcome(Outcome::Accepted);
+    let severity = Label::Severity(Severity::Fault);
+    let forward = LabelSet::try_from_slice(&[outcome, severity]).expect("bounded labels");
+    let reverse = LabelSet::try_from_slice(&[severity, outcome]).expect("bounded labels");
+    assert_eq!(forward, reverse);
+    assert_eq!(forward.to_string(), "outcome=accepted,severity=fault");
+    assert_eq!(reverse.to_string(), forward.to_string());
+
+    let duplicated = LabelSet::try_from_slice(&[Label::Global, Label::Global])
+        .expect("two labels are within the bound");
+    let single = LabelSet::try_from_slice(&[Label::Global]).expect("bounded labels");
+    assert_eq!(duplicated, single);
+    assert_eq!(duplicated.len(), 1);
+}
+
+/// [INV-METRIC-02] [HAZ-METRIC-01] Reordered label sets cannot exhaust `SERIES_MAX` as new
+/// series: the same identities supplied in reverse order aggregate instead of dropping.
+#[test]
+fn reordered_label_sets_do_not_exhaust_series_capacity() {
+    let mut identities = Vec::new();
+    for first in all_labels() {
+        for second in all_labels() {
+            if first < second {
+                identities.push(vec![first, second]);
+            }
+        }
+    }
+    identities.truncate(SERIES_MAX);
+    assert_eq!(identities.len(), SERIES_MAX);
+
+    let mut registry = MetricRegistry::new();
+    for labels in &identities {
+        registry
+            .record(Metric::StepProcessed, labels)
+            .expect("series has capacity");
+    }
+    assert_eq!(registry.series_count(), SERIES_MAX);
+
+    for labels in &identities {
+        let mut reversed = labels.clone();
+        reversed.reverse();
+        registry
+            .record(Metric::StepProcessed, &reversed)
+            .expect("a reordered identity aggregates into its canonical series");
+    }
+    assert_eq!(registry.series_count(), SERIES_MAX);
+    assert_eq!(
+        registry.dropped(),
+        0,
+        "no reordered identity consumes a slot"
+    );
+    for series in registry.snapshot().iter() {
+        assert_eq!(
+            series.count(),
+            2,
+            "each identity aggregates exactly once more"
+        );
     }
 }
 

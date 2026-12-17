@@ -17,15 +17,6 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(cli::Invocation::Command(command)) => run::execute(&command),
-        Err(err) => {
-            output::emit_error(
-                requested,
-                err.code(),
-                err.kind().label(),
-                err.message(),
-                err.remediation(),
-            );
-            ExitCode::from(err.kind().exit_code())
-        }
+        Err(err) => output::emit_error(requested, &err.diagnostic()),
     }
 }

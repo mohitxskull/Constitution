@@ -13,6 +13,9 @@ readme = false
 demo-core.workspace = true
 demo-ports.workspace = true
 hmac.workspace = true
+# Why: Open key and witness files with `O_NOFOLLOW` and validate the descriptor by
+# `fstat` instead of a check-then-reopen race ([SEC-03]).
+rustix.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 zeroize.workspace = true

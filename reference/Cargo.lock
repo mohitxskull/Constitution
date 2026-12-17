@@ -256,6 +256,7 @@ dependencies = [
  "demo-ports",
  "hmac",
  "rusqlite",
+ "rustix",
  "sha2",
  "tempfile",
  "zeroize",
@@ -280,6 +281,7 @@ dependencies = [
  "demo-ports",
  "hmac",
  "rustix",
+ "serde_json",
  "sha2",
  "tempfile",
  "test-support",
@@ -301,8 +303,11 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "demo-adapter-sqlite",
+ "demo-core",
  "demo-ports",
  "rusqlite",
+ "rustix",
+ "serde_json",
  "tempfile",
 ]
 
@@ -322,6 +327,8 @@ dependencies = [
  "demo-core",
  "demo-engine-control",
  "demo-ports",
+ "rustix",
+ "serde_json",
  "tempfile",
 ]
 

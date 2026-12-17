@@ -86,17 +86,21 @@ impl fmt::Display for Label {
     }
 }
 
-/// Fixed-capacity ordered label set: a series identity with no heap payload.
+/// Fixed-capacity canonical label set: a series identity with no heap payload.
 ///
-/// Labels fill slots from index zero, so derived ordering is lexicographic over the recorded
-/// sequence and derived equality is exact identity.
+/// Labels are sorted and deduplicated into slots from index zero, so derived ordering is
+/// lexicographic over one canonical sequence and derived equality is exact identity: the same
+/// labels supplied in any order compare equal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LabelSet {
     labels: [Option<Label>; LABELS_MAX],
 }
 
 impl LabelSet {
-    /// Build a label set from at most [`LABELS_MAX`] labels.
+    /// Build a canonical label set from at most [`LABELS_MAX`] labels.
+    ///
+    /// Labels are sorted and deduplicated, so reordered or repeated inputs produce the same
+    /// identity and therefore one metric series.
     ///
     /// # Errors
     ///
@@ -109,11 +113,26 @@ impl LabelSet {
                 LABELS_MAX,
             ));
         }
-        let mut slots = [None; LABELS_MAX];
-        for (slot, label) in slots.iter_mut().zip(labels) {
+        let mut ordered = [None; LABELS_MAX];
+        for (slot, label) in ordered.iter_mut().zip(labels) {
             *slot = Some(*label);
         }
-        Ok(Self { labels: slots })
+        ordered.sort_unstable();
+        let mut canonical = [None; LABELS_MAX];
+        let mut count = 0_usize;
+        for label in ordered.into_iter().flatten() {
+            let repeated = canonical
+                .get(count.saturating_sub(1))
+                .is_some_and(|previous| *previous == Some(label));
+            if repeated {
+                continue;
+            }
+            if let Some(slot) = canonical.get_mut(count) {
+                *slot = Some(label);
+            }
+            count = count.saturating_add(1);
+        }
+        Ok(Self { labels: canonical })
     }
 
     /// Number of labels in this set.

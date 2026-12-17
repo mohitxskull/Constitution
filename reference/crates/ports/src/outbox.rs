@@ -50,6 +50,12 @@ impl Outbox {
         }
     }
 
+    /// Number of commands this outbox can hold without reallocating.
+    #[must_use]
+    pub const fn capacity_max(&self) -> usize {
+        self.capacity_max
+    }
+
     /// Append one outbound command without heap reallocation.
     ///
     /// # Errors

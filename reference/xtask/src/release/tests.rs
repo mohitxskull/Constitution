@@ -7,7 +7,10 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use super::manifest::verify;
-use super::signing::{sign, verify as verify_signature};
+use super::signing::{sign, verify_signature};
+
+/// The SBOM digest is part of the signed manifest, not a side file.
+const SBOM: &str = "target/release/sbom.cdx.json";
 
 const BINARY: &str = "target/reproducible-a/release/demo-ctl";
 
@@ -138,13 +141,7 @@ fn verify_manifest(
     allowed: &Path,
     identity: &str,
 ) -> Result<(), crate::error::Error> {
-    let manifest = text(manifest);
-    let allowed = text(allowed);
-    verify_signature(&arguments(&[
-        ("manifest", &manifest),
-        ("allowed-signers", &allowed),
-        ("identity", identity),
-    ]))
+    verify_signature(manifest, allowed, identity)
 }
 
 #[test]
@@ -205,4 +202,72 @@ fn world_readable_key_rejected() {
         "{err}"
     );
     fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn dirty_tree_porcelain_rejected() {
+    super::evidence::clean("").expect("clean tree");
+    super::evidence::clean(" \n\n").expect("blank porcelain");
+    for dirty in [
+        " M xtask/src/main.rs\n",
+        "?? evidence.json\n",
+        "M  tracked\n",
+    ] {
+        let err = super::evidence::clean(dirty).expect_err("dirty tree");
+        assert_eq!(err.rule_id(), "GOV-04");
+        assert!(err.to_string().contains("working tree is dirty"), "{err}");
+    }
+}
+
+#[test]
+fn sbom_digest_is_part_of_the_verified_manifest() {
+    let mut current = sample();
+    checks_mut(&mut current).insert(SBOM.to_owned(), json!("ab"));
+    let mut recorded = sample();
+    let err = verify(&recorded, &current).expect_err("missing sbom digest");
+    assert!(err.to_string().contains(SBOM), "{err}");
+    checks_mut(&mut recorded).insert(SBOM.to_owned(), json!("cd"));
+    let err = verify(&recorded, &current).expect_err("substituted sbom digest");
+    assert!(err.to_string().contains(SBOM), "{err}");
+    checks_mut(&mut recorded).insert(SBOM.to_owned(), json!("ab"));
+    verify(&recorded, &current).expect("matching sbom digest");
+}
+
+#[test]
+fn record_check_adds_the_sbom_digest() {
+    let mut manifest = sample();
+    super::manifest::record_check(&mut manifest, SBOM, "ab".to_owned()).expect("record");
+    assert_eq!(
+        manifest
+            .get("checks")
+            .and_then(Value::as_object)
+            .and_then(|checks| checks.get(SBOM)),
+        Some(&json!("ab"))
+    );
+    let mut missing = json!({"schema_version": 1});
+    let err = super::manifest::record_check(&mut missing, SBOM, "ab".to_owned())
+        .expect_err("no checks object");
+    assert_eq!(err.rule_id(), "GOV-04");
+}
+
+#[test]
+fn workspace_binaries_are_discovered_from_metadata() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives inside the reference root");
+    let metadata = cargo_metadata::MetadataCommand::new()
+        .current_dir(root)
+        .other_options(vec!["--offline".to_owned(), "--locked".to_owned()])
+        .exec()
+        .expect("workspace metadata");
+    let binaries = super::evidence::binaries(&metadata);
+    for package in ["demo-ctl", "demo-migrate", "demo-replay"] {
+        assert!(
+            binaries.contains_key(package),
+            "missing `{package}` from {binaries:?}"
+        );
+    }
+    for (package, executables) in &binaries {
+        assert!(!executables.is_empty(), "`{package}` has no executable");
+    }
 }

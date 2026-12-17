@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use demo_adapter_memory::{MemoryDriver, SessionClock};
-use demo_adapter_sqlite::{AuditKey, FlightLog, Journal, Recovery, canonical_intent};
+use demo_adapter_sqlite::{AuditKey, AuditWitness, FlightLog, Journal, Recovery, canonical_intent};
 use demo_core::{CommandId, Millimeters};
 use demo_engine_control::Engine;
 use demo_ports::{ActuationBus, InboundEvent, IntentStore, OutboundCommand, Outbox};
 
 use crate::cli::{OutputFormat, ParsedCommand};
 use crate::config::RuntimeConfig;
-use crate::error::{Error, ErrorKind};
+use crate::error::{Diagnostic, Error};
 use crate::flight::Recorder;
 use crate::output;
 use crate::startup::{self, AuditChain, ClockDomain, ClockEvidence, PostInputs, StorageEvidence};
@@ -23,116 +23,79 @@ const OUTBOX_CAPACITY: usize = 16;
 pub fn execute(command: &ParsedCommand) -> ExitCode {
     let config = match RuntimeConfig::default_bounded() {
         Ok(config) => config,
-        Err(err) => {
-            output::emit_error(
-                command.output,
-                err.code(),
-                "InvalidInput",
-                err.message(),
-                err.remediation(),
-            );
-            return ExitCode::from(2);
-        }
+        Err(err) => return output::emit_error(command.output, &err.diagnostic()),
     };
     let step_mm = match Millimeters::try_new(command.step_mm) {
         Ok(mm) => mm,
         Err(err) => {
-            output::emit_error(
+            return output::emit_error(
                 command.output,
-                "NUM-03",
-                "BoundExceeded",
-                &err.to_string(),
-                "specify `--step-mm` within hardware travel limits",
+                &Diagnostic::invalid_input(
+                    "NUM-03",
+                    "BoundExceeded",
+                    &err.to_string(),
+                    "specify `--step-mm` within hardware travel limits",
+                ),
             );
-            return ExitCode::from(2);
         }
     };
     if let Err(err) = demo_core::check_displacement(step_mm) {
-        output::emit_error(
+        return output::emit_error(
             command.output,
-            "AUTH-04",
-            "PolicyDenied",
-            &err.to_string(),
-            "reduce displacement to the single-step limit",
+            &Diagnostic::denied(
+                "AUTH-04",
+                "PolicyDenied",
+                &err.to_string(),
+                "reduce displacement to the single-step limit",
+            ),
         );
-        return ExitCode::from(5);
     }
     if command.dry_run {
         output::emit_success(command.output, step_mm.as_u32(), true, 0);
         return ExitCode::SUCCESS;
     }
     if let Err(err) = startup::harden_process() {
-        emit_post_error(command.output, &err);
-        return ExitCode::from(5);
+        return emit_post_error(command.output, &err);
     }
-    if let Some(path) = &command.confirm_token_file
-        && let Err(err) = verify_confirm_token_file(path)
+    // Custody of an existing witness is checked before any key-bearing I/O.
+    if let Some(witness_path) = command.witness_path.as_deref()
+        && let Err(exit) = crate::flight::precheck_witness(witness_path, command.output)
     {
-        output::emit_error(
-            command.output,
-            err.code(),
-            "Auth",
-            err.message(),
-            err.remediation(),
-        );
-        return match err.kind() {
-            ErrorKind::Auth => ExitCode::from(3),
-            ErrorKind::InvalidInput => ExitCode::from(2),
-            ErrorKind::Operational => ExitCode::from(5),
-        };
+        return exit;
+    }
+    let command_id = match CommandId::try_new(command.journal.as_ref().map_or(1, |(_, id)| *id)) {
+        Ok(command_id) => command_id,
+        Err(err) => {
+            return output::emit_error(
+                command.output,
+                &Diagnostic::invalid_input(
+                    "CLI-03",
+                    "InvalidInput",
+                    &err.to_string(),
+                    "supply a nonzero `--command-id`",
+                ),
+            );
+        }
+    };
+    let intent = canonical_intent(command_id, step_mm);
+    if let Some(path) = &command.confirm_token_file
+        && let Err(err) = crate::config::consume_confirmation(path, intent)
+    {
+        return output::emit_error(command.output, &err.diagnostic());
     }
     let audit_key = match RuntimeConfig::audit_key(command.audit_key_file.as_deref()) {
         Ok(key) => key,
-        Err(err) => {
-            output::emit_error(
-                command.output,
-                err.code(),
-                "Auth",
-                err.message(),
-                err.remediation(),
-            );
-            return ExitCode::from(3);
-        }
+        Err(err) => return output::emit_error(command.output, &err.diagnostic()),
     };
-    run_live_step(config, command, step_mm, audit_key)
-}
-
-fn verify_confirm_token_file(path: &str) -> Result<(), Error> {
-    let metadata = std::fs::metadata(path).map_err(|_| {
-        Error::new(
-            ErrorKind::Auth,
-            "CLI-04",
-            "confirmation token file is unreadable",
-            "provide an existing owner-only `0600` confirmation token file",
-        )
-    })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = metadata.permissions().mode() & 0o777;
-        if (mode & 0o077) != 0 {
-            return Err(Error::new(
-                ErrorKind::Auth,
-                "SEC-03",
-                format!("confirmation token file has insecure permissions {mode:04o}"),
-                "restrict file permissions via `chmod 0600 <path>`",
-            ));
-        }
-    }
-    Ok(())
+    run_live_step(config, command, intent, audit_key)
 }
 
 fn run_live_step(
     config: RuntimeConfig,
     command: &ParsedCommand,
-    step_mm: Millimeters,
+    intent: demo_core::Intent,
     audit_key: Option<AuditKey>,
 ) -> ExitCode {
-    let Ok(command_id) = CommandId::try_new(command.journal.as_ref().map_or(1, |(_, id)| *id))
-    else {
-        return ExitCode::from(1);
-    };
-    let intent = canonical_intent(command_id, step_mm);
     let outcome = match Session::open(config, command, intent, audit_key) {
         Ok(Some(mut session)) => session.run(intent),
         Ok(None) => Ok(0),
@@ -140,7 +103,7 @@ fn run_live_step(
     };
     match outcome {
         Ok(count) => {
-            output::emit_success(command.output, step_mm.as_u32(), false, count);
+            output::emit_success(command.output, intent.step_mm.as_u32(), false, count);
             ExitCode::SUCCESS
         }
         Err(exit) => exit,
@@ -168,14 +131,15 @@ impl<'a> Session<'a> {
             Ok(Some(prepared)) => prepared,
             Ok(None) => return Ok(None),
             Err(err) => {
-                output::emit_error(
+                return Err(output::emit_error(
                     command.output,
-                    "STOR-02",
-                    "JournalRejected",
-                    &err.to_string(),
-                    "verify journal, command ID and original parameters before retry",
-                );
-                return Err(ExitCode::from(4));
+                    &Diagnostic::unavailable(
+                        "STOR-02",
+                        "JournalRejected",
+                        &err.to_string(),
+                        "verify journal, command ID and original parameters before retry",
+                    ),
+                ));
             }
         };
         let clock = SessionClock::start();
@@ -188,14 +152,15 @@ impl<'a> Session<'a> {
         )?;
         let now = clock.sample();
         if let Err(err) = engine.arm_nominal(now) {
-            output::emit_error(
+            return Err(output::emit_error(
                 command.output,
-                "AUTH-02",
-                "LeaseDenied",
-                &err.to_string(),
-                "check startup lease bounds",
-            );
-            return Err(ExitCode::from(5));
+                &Diagnostic::halted(
+                    "AUTH-02",
+                    "LeaseDenied",
+                    &err.to_string(),
+                    "check startup lease bounds",
+                ),
+            ));
         }
         let recorder = Recorder::open(command, config, now, audit_key)?;
         Ok(Some(Self {
@@ -216,7 +181,15 @@ impl<'a> Session<'a> {
             return Err(step_failure(self.command.output, &err));
         }
         let [OutboundCommand::PersistIntent(pending)] = self.outbox.as_slice() else {
-            return Err(ExitCode::from(5));
+            return Err(output::emit_error(
+                self.command.output,
+                &Diagnostic::halted(
+                    "FSM-01",
+                    "DomainHalt",
+                    "engine emitted an unexpected outbox shape for a submitted intent",
+                    "inspect the engine transition table and durable journal",
+                ),
+            ));
         };
         let receipt = *pending;
         if let Err(err) = self.driver.store().persist_intent(receipt) {
@@ -230,7 +203,15 @@ impl<'a> Session<'a> {
             return Err(transition_failure(self.command.output, &err));
         }
         let [OutboundCommand::DispatchReady { command_id: ready }] = self.outbox.as_slice() else {
-            return Err(ExitCode::from(5));
+            return Err(output::emit_error(
+                self.command.output,
+                &Diagnostic::halted(
+                    "FSM-01",
+                    "DomainHalt",
+                    "engine emitted an unexpected outbox shape after persistence",
+                    "inspect the engine transition table and durable journal",
+                ),
+            ));
         };
         let ready = *ready;
         let claimed_at = self.clock.sample();
@@ -257,61 +238,74 @@ impl<'a> Session<'a> {
 fn step_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
     output::emit_error(
         format,
-        "AUTH-04",
-        "PolicyDenied",
-        &err.to_string(),
-        "reduce displacement or verify interlock state via `--dry-run`",
-    );
-    ExitCode::from(5)
+        &Diagnostic::denied(
+            "AUTH-04",
+            "PolicyDenied",
+            &err.to_string(),
+            "reduce displacement or verify interlock state via `--dry-run`",
+        ),
+    )
 }
 
 fn transition_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
     output::emit_error(
         format,
-        "FSM-01",
-        "DomainHalt",
-        &err.to_string(),
-        "inspect durable journal and reconcile ambiguous intents",
-    );
-    ExitCode::from(5)
+        &Diagnostic::halted(
+            "FSM-01",
+            "DomainHalt",
+            &err.to_string(),
+            "inspect durable journal and reconcile ambiguous intents",
+        ),
+    )
 }
 
 fn claim_failure(format: OutputFormat, err: &demo_engine_control::Error) -> ExitCode {
     output::emit_error(
         format,
-        "AUTH-02",
-        "DispatchDenied",
-        &err.to_string(),
-        "check lease and interlock",
-    );
-    ExitCode::from(5)
+        &Diagnostic::halted(
+            "AUTH-02",
+            "DispatchDenied",
+            &err.to_string(),
+            "check lease and interlock",
+        ),
+    )
 }
 
 fn store_failure(format: OutputFormat, err: &demo_ports::Error) -> ExitCode {
     output::emit_error(
         format,
-        "STOR-01",
-        "IntentRejected",
-        &err.to_string(),
-        "retry the original pending ID and parameters before starting new work",
-    );
-    ExitCode::from(4)
+        &Diagnostic::unavailable(
+            "STOR-01",
+            "IntentRejected",
+            &err.to_string(),
+            "retry the original pending ID and parameters before starting new work",
+        ),
+    )
 }
 
 fn dispatch_failure(format: OutputFormat, err: &demo_ports::Error, driver: &Backend) -> ExitCode {
-    let (rule, kind, status) = match (err.kind(), driver) {
-        (demo_ports::PortErrorKind::Auth, _) => ("AUTH-02", "DispatchDenied", 5),
-        (_, Backend::Local(_)) => ("STOR-01", "JournalRejected", 4),
-        (_, Backend::Memory(_)) => ("WIRE-02", "Connectivity", 4),
+    let message = err.to_string();
+    let diagnostic = match (err.kind(), driver) {
+        (demo_ports::PortErrorKind::Auth, _) => Diagnostic::denied(
+            "AUTH-02",
+            "DispatchDenied",
+            &message,
+            "verify the audit key and policy approval before retrying",
+        ),
+        (_, Backend::Local(_)) => Diagnostic::unavailable(
+            "STOR-01",
+            "JournalRejected",
+            &message,
+            "reconcile before retrying",
+        ),
+        (_, Backend::Memory(_)) => Diagnostic::unavailable(
+            "WIRE-02",
+            "Connectivity",
+            &message,
+            "reconcile before retrying",
+        ),
     };
-    output::emit_error(
-        format,
-        rule,
-        kind,
-        &err.to_string(),
-        "reconcile before retrying",
-    );
-    ExitCode::from(status)
+    output::emit_error(format, &diagnostic)
 }
 
 enum Backend {
@@ -349,10 +343,7 @@ fn run_post(
     let flight_directory = command.flight_path.as_deref().map(parent_directory);
     let disk = match startup::probe_disk(&intent_directory, flight_directory.as_deref()) {
         Ok(disk) => disk,
-        Err(err) => {
-            emit_post_error(command.output, &err);
-            return Err(ExitCode::from(5));
-        }
+        Err(err) => return Err(emit_post_error(command.output, &err)),
     };
     let clock_start = clock.sample();
     let clock_end = clock.sample();
@@ -377,21 +368,20 @@ fn run_post(
             output::write_stderr_line(&report.to_string());
             Ok(())
         }
-        Err(err) => {
-            emit_post_error(command.output, &err);
-            Err(ExitCode::from(5))
-        }
+        Err(err) => Err(emit_post_error(command.output, &err)),
     }
 }
 
-fn emit_post_error(format: OutputFormat, err: &Error) {
+fn emit_post_error(format: OutputFormat, err: &Error) -> ExitCode {
     output::emit_error(
         format,
-        err.code(),
-        "StartupSelfTest",
-        err.message(),
-        err.remediation(),
-    );
+        &Diagnostic::halted(
+            err.code(),
+            "StartupSelfTest",
+            err.message(),
+            err.remediation(),
+        ),
+    )
 }
 
 /// Classify audit-chain evidence for the optional flight journal before arming.
@@ -408,8 +398,32 @@ fn audit_chain(command: &ParsedCommand, key: Option<&AuditKey>) -> AuditChain {
         Ok(true) => {}
         Err(_err) => return AuditChain::Rejected,
     }
-    match FlightLog::open(path, key) {
-        Ok(_session) => AuditChain::Verified,
+    match command.witness_path.as_deref() {
+        Some(witness_path) => verify_with_witness(path, Path::new(witness_path), key),
+        None => match FlightLog::open(path, key) {
+            Ok(_session) => AuditChain::Verified,
+            Err(_err) => AuditChain::Rejected,
+        },
+    }
+}
+
+/// Verify an existing journal against its witness, re-anchoring a checkpoint the
+/// witness never received after a crash (`[WIRE-05]`).
+///
+/// The path-based reconciler re-verifies the complete audit chain before it
+/// appends, so a tampered journal is rejected without growing the witness.
+fn verify_with_witness(path: &Path, witness_path: &Path, key: &AuditKey) -> AuditChain {
+    let Ok(mut witness) = AuditWitness::open(witness_path) else {
+        return AuditChain::Rejected;
+    };
+    if FlightLog::open_with_witness(path, key, &witness).is_ok() {
+        return AuditChain::Verified;
+    }
+    match FlightLog::reconcile(path, &mut witness, key) {
+        Ok(_anchored) => match FlightLog::open_with_witness(path, key, &witness) {
+            Ok(_session) => AuditChain::Verified,
+            Err(_err) => AuditChain::Rejected,
+        },
         Err(_err) => AuditChain::Rejected,
     }
 }

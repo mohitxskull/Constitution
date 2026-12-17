@@ -13,9 +13,14 @@ readme = false
 clap.workspace = true
 demo-adapter-sqlite.workspace = true
 demo-ports.workspace = true
+# Why: Disable core dumps and process tracing before loading HMAC keys ([SEC-08]).
+rustix.workspace = true
 
 [dev-dependencies]
+demo-core.workspace = true
 rusqlite.workspace = true
+# Why: Round-trip escaped envelopes through a real JSON parser in output tests ([CLI-02]).
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

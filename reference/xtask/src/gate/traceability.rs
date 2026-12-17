@@ -148,7 +148,7 @@ impl<'ast> Visit<'ast> for Collector<'_> {
     }
 
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
-        if !node.attrs.iter().any(cfg_test) {
+        if !node.attrs.iter().any(super::source::enables_test) {
             visit::visit_item_mod(self, node);
             return;
         }
@@ -156,13 +156,6 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         visit::visit_item_mod(self, node);
         self.test_modules = self.test_modules.saturating_sub(1);
     }
-}
-
-fn cfg_test(attr: &Attribute) -> bool {
-    attr.path().is_ident("cfg")
-        && attr
-            .parse_args::<syn::Ident>()
-            .is_ok_and(|name| name == "test")
 }
 
 fn is_test_or_proof(attr: &Attribute) -> bool {
