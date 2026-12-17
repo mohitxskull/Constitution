@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-[CONSTITUTION.md](./CONSTITUTION.md) v4.0 is the normative standard for new high-consequence Rust systems. [reference/](./reference/) is its executable foundation.
+[CONSTITUTION.md](./CONSTITUTION.md) v4.1 is the normative standard for new high-consequence Rust systems. [reference/](./reference/) is its executable foundation.
 
 ## What this is
 

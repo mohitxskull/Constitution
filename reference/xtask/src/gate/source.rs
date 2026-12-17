@@ -1,8 +1,13 @@
 //! Source-tree, naming, SLOC-budget, single-path, and forbidden-construct checks (`[MOD-01]`–`[LINT-03]`).
+//!
+//! The tree walk also owns the cross-file audits: lock hierarchy (`[MEM-12]`) and the
+//! file/type naming grammar (`[NAM-03]`).
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use syn::visit::{self, Visit};
 use syn::{Attribute, Meta, Token, punctuated::Punctuated};
 
 use crate::error::Error;
@@ -42,6 +47,7 @@ pub fn check_tree_rules(root: &Path) -> Result<(), Error> {
     }
     super::traceability::check(&files)?;
     super::checks::check_constants(root, &files)?;
+    check_lock_hierarchy(&files)?;
     super::budget::check(root, &files)
 }
 
@@ -243,6 +249,7 @@ fn check_file_rules(path: &Path, name: &str, root: &Path) -> Result<(), Error> {
     {
         return Ok(());
     }
+    check_module_root_name(path)?;
     check_banned_name(path, name)?;
     let content = fs::read_to_string(path).map_err(|err| {
         Error::gate(
@@ -342,4 +349,269 @@ fn negate(truth: Truth) -> Truth {
         Truth::Maybe => Truth::Maybe,
         Truth::Never => Truth::Always,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Naming grammar (`[NAM-03]`).
+//
+// Mechanically checkable subset: a module root `x.rs` that owns `x/` names one
+// module and is therefore singular (`tests.rs` is the [MOD-01] test roster), and
+// type names spell acronyms in UpperCamelCase (`HsmKeyId`, never `HSMKeyId` or
+// `HsmKeyID`) and never declare both a type and its naive plural in one file.
+// Symmetry pairs, collection pluralization and unit suffixes on dimensional
+// constants need meaning and stay review-owned ([LINT-05]).
+// ---------------------------------------------------------------------------
+
+/// A module root owning `x/` is singular; plural names belong to sibling-group directories.
+pub(super) fn check_module_root_name(path: &Path) -> Result<(), Error> {
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return Ok(());
+    };
+    if stem == "tests" || !path.with_extension("").is_dir() {
+        return Ok(());
+    }
+    let plural = stem.ends_with('s')
+        && !["ss", "us", "is"]
+            .iter()
+            .any(|ending| stem.ends_with(ending));
+    if plural {
+        return Err(Error::gate(
+            "NAM-03",
+            format!(
+                "`{}` owns a module directory but its name is plural",
+                path.display()
+            ),
+            "name the module root singular; plural names belong to sibling-group directories",
+        ));
+    }
+    Ok(())
+}
+
+/// Type declarations in one file, with the first declaration line.
+#[derive(Default)]
+struct TypeNames {
+    types: BTreeMap<String, usize>,
+}
+
+impl TypeNames {
+    fn record(&mut self, ident: &syn::Ident) {
+        self.types
+            .entry(ident.to_string())
+            .or_insert_with(|| ident.span().start().line);
+    }
+}
+
+impl<'ast> Visit<'ast> for TypeNames {
+    fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        self.record(&node.ident);
+        visit::visit_item_struct(self, node);
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+        self.record(&node.ident);
+        visit::visit_item_enum(self, node);
+    }
+
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        self.record(&node.ident);
+        visit::visit_item_trait(self, node);
+    }
+
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        self.record(&node.ident);
+        visit::visit_item_type(self, node);
+    }
+}
+
+/// First all-capitals acronym run of two or more letters inside a type name.
+fn acronym_run(name: &str) -> Option<String> {
+    let mut run = String::new();
+    for letter in name.chars().chain(std::iter::once(' ')) {
+        if letter.is_uppercase() {
+            run.push(letter);
+        } else if run.chars().count() >= 2 {
+            return Some(std::mem::take(&mut run));
+        } else {
+            run.clear();
+        }
+    }
+    None
+}
+
+/// Enforce the type half of `[NAM-03]` on a parsed file.
+pub(super) fn check_type_naming(path: &Path, file: &syn::File) -> Result<(), Error> {
+    let mut names = TypeNames::default();
+    names.visit_file(file);
+    for (name, line) in &names.types {
+        if let Some(acronym) = acronym_run(name) {
+            return Err(Error::gate(
+                "NAM-03",
+                format!(
+                    "{}:{line} type `{name}` spells acronym `{acronym}` in capitals",
+                    path.display()
+                ),
+                "use UpperCamelCase acronyms (`HsmKeyId`, `CanFrame`)",
+            ));
+        }
+    }
+    for (name, line) in &names.types {
+        if let Some(singular) = name.strip_suffix('s')
+            && names.types.contains_key(singular)
+        {
+            return Err(Error::gate(
+                "NAM-03",
+                format!(
+                    "{}:{line} type `{name}` duplicates singular `{singular}`",
+                    path.display()
+                ),
+                "keep one singular type name; plural names are for collections",
+            ));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Lock hierarchy (`[MEM-12]`).
+//
+// `L2a` adapters and `L3` binaries may hold at most one lock without a
+// documented hierarchy. With two or more lock declarations the owning crate
+// root must carry `//! # Invariants` stating a total acquisition order. The
+// check is syntactic: it counts `Mutex`/`RwLock` type occurrences, so a lock
+// hidden behind a helper type or acquired only inside a dependency is
+// invisible, and poisoning policy, cancel safety and the exercising test remain
+// review-owned ([LINT-05]). The reference declares no lock in `L2a`/`L3`, so
+// this check passes vacuously today; its needles prove it still fires.
+// ---------------------------------------------------------------------------
+
+/// Crate directory when `path` belongs to an `L2a` adapter or `L3` binary.
+fn lock_scope(path: &Path) -> Option<PathBuf> {
+    let parts: Vec<&std::ffi::OsStr> = path.iter().collect();
+    for (index, part) in parts.iter().enumerate() {
+        let Some(next) = parts.get(index.saturating_add(1)) else {
+            break;
+        };
+        if part.to_str() == Some("crates")
+            && next
+                .to_str()
+                .is_some_and(|name| name.starts_with("adapter-"))
+        {
+            return Some(
+                parts
+                    .iter()
+                    .take(index.saturating_add(2))
+                    .copied()
+                    .collect(),
+            );
+        }
+        if part.to_str() == Some("bins") {
+            return Some(
+                parts
+                    .iter()
+                    .take(index.saturating_add(2))
+                    .copied()
+                    .collect(),
+            );
+        }
+    }
+    None
+}
+
+/// Whether the crate root documents a total lock acquisition order under `# Invariants`.
+fn documented_lock_order(scope: &Path) -> bool {
+    let root = if scope
+        .parent()
+        .is_some_and(|parent| parent.ends_with("bins"))
+    {
+        scope.join("src/main.rs")
+    } else {
+        scope.join("src/lib.rs")
+    };
+    let Ok(text) = fs::read_to_string(root) else {
+        return false;
+    };
+    let mut invariants = false;
+    for line in text.lines() {
+        let Some(doc) = line.trim_start().strip_prefix("//!") else {
+            continue;
+        };
+        if doc.contains("# Invariants") {
+            invariants = true;
+        }
+        if invariants && doc.to_lowercase().contains("acquisition order") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Collect `Mutex`/`RwLock` type declarations per `L2a`/`L3` crate.
+struct LockScan<'a> {
+    path: &'a Path,
+    found: Vec<(PathBuf, usize, String)>,
+}
+
+impl<'ast> Visit<'ast> for LockScan<'_> {
+    fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
+        if let Some(segment) = node.path.segments.last() {
+            let name = segment.ident.to_string();
+            if name == "Mutex" || name == "RwLock" {
+                self.found.push((
+                    self.path.to_path_buf(),
+                    segment.ident.span().start().line,
+                    name,
+                ));
+            }
+        }
+        visit::visit_type_path(self, node);
+    }
+}
+
+/// Reject more than one lock in an `L2a`/`L3` crate without a documented acquisition order.
+pub(super) fn check_lock_hierarchy(files: &[PathBuf]) -> Result<(), Error> {
+    let mut scopes: BTreeMap<PathBuf, Vec<(PathBuf, usize, String)>> = BTreeMap::new();
+    for path in files {
+        let Some(scope) = lock_scope(path) else {
+            continue;
+        };
+        let source = fs::read_to_string(path).map_err(|err| {
+            Error::gate(
+                "LINT-03",
+                format!("read {}: {err}", path.display()),
+                "check file encoding",
+            )
+        })?;
+        let file = syn::parse_file(&source).map_err(|err| {
+            Error::gate(
+                "LINT-03",
+                format!("{}:{} {err}", path.display(), err.span().start().line),
+                "fix Rust syntax before the lock audit",
+            )
+        })?;
+        let mut scan = LockScan {
+            path,
+            found: Vec::new(),
+        };
+        scan.visit_file(&file);
+        scopes.entry(scope).or_default().extend(scan.found);
+    }
+    for (scope, sites) in scopes {
+        if sites.len() <= 1 || documented_lock_order(&scope) {
+            continue;
+        }
+        if let Some((path, line, lock)) = sites.first() {
+            return Err(Error::gate(
+                "MEM-12",
+                format!(
+                    "{}:{} `{lock}` is one of {} lock declarations in `{}` with no documented acquisition order",
+                    path.display(),
+                    line,
+                    sites.len(),
+                    scope.display()
+                ),
+                "state the total lock acquisition order in `//! # Invariants` of the crate root",
+            ));
+        }
+    }
+    Ok(())
 }

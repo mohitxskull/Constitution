@@ -5,7 +5,7 @@
 //! These were separate modules; the `[MOD-04]` twelve-entry cap on `gate/` keeps them
 //! together. Each section keeps its own rule and diagnostics.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -173,19 +173,41 @@ fn synchronous_crate(name: &str) -> bool {
     name == "core" || name == "ports" || name.starts_with("engine-")
 }
 
-/// Enforce the `L0`/`L1`/`L2b` feature and trait discipline on a parsed file.
+/// Enforce the `L0`/`L1`/`L2b` feature, float and trait discipline on a parsed file.
 pub(super) fn check_layers(path: &Path, file: &syn::File) -> Result<(), Error> {
     if !super::syntax::in_crate(path, synchronous_crate) {
         return Ok(());
     }
-    let mut rules = LayerRules { path, error: None };
+    let mut rules = LayerRules {
+        path,
+        error: None,
+        fp_profile: documents_fp_profile(&file.attrs),
+        test_modules: 0,
+        test_source: test_source(path),
+    };
     rules.visit_file(file);
     rules.error.map_or(Ok(()), Err)
+}
+
+/// Whether inner docs declare the deterministic floating-point profile `[NUM-08]` requires.
+fn documents_fp_profile(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("doc")
+            && matches!(&attr.meta, Meta::NameValue(named)
+                if matches!(&named.value, Expr::Lit(lit)
+                    if matches!(&lit.lit, Lit::Str(text) if text.value().contains("Floating-Point Profile"))))
+    })
 }
 
 struct LayerRules<'a> {
     path: &'a Path,
     error: Option<Error>,
+    /// Inner docs declare a deterministic floating-point profile (`[NUM-08]`).
+    fp_profile: bool,
+    /// Nested `#[cfg(test)]` module depth: test floats are not production code.
+    test_modules: usize,
+    /// Integration-test source under `tests/`: test floats are not production code.
+    test_source: bool,
 }
 
 impl LayerRules<'_> {
@@ -197,6 +219,11 @@ impl LayerRules<'_> {
                 fix,
             ));
         }
+    }
+
+    /// Whether float syntax is production code that `[NUM-08]` governs.
+    fn floats_governed(&self) -> bool {
+        !self.fp_profile && !self.test_source && self.test_modules == 0
     }
 
     /// `L0`/`L1`/`L2b` stay synchronous: async belongs to `L2a` adapters (`[SAFE-13]`).
@@ -213,6 +240,43 @@ impl LayerRules<'_> {
 }
 
 impl<'ast> Visit<'ast> for LayerRules<'_> {
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if !node.attrs.iter().any(super::source::enables_test) {
+            visit::visit_item_mod(self, node);
+            return;
+        }
+        self.test_modules = self.test_modules.saturating_add(1);
+        visit::visit_item_mod(self, node);
+        self.test_modules = self.test_modules.saturating_sub(1);
+    }
+
+    fn visit_path_segment(&mut self, node: &'ast syn::PathSegment) {
+        if self.floats_governed() {
+            let name = node.ident.to_string();
+            if name == "f32" || name == "f64" {
+                self.reject(
+                    node.ident.span(),
+                    "NUM-08",
+                    "floating-point type in a deterministic layer without a documented profile",
+                    "declare `//! # Floating-Point Profile` or use fixed-point integer units ([NUM-03])",
+                );
+            }
+        }
+        visit::visit_path_segment(self, node);
+    }
+
+    fn visit_lit_float(&mut self, node: &'ast syn::LitFloat) {
+        if self.floats_governed() {
+            self.reject(
+                node.span(),
+                "NUM-08",
+                "floating-point literal in a deterministic layer without a documented profile",
+                "declare `//! # Floating-Point Profile` or use fixed-point integer units ([NUM-03])",
+            );
+        }
+        visit::visit_lit_float(self, node);
+    }
+
     fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
         let meta = &node.meta;
         let path = meta.path();
@@ -271,6 +335,481 @@ fn mentions_feature(meta: &Meta) -> bool {
             .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
             .is_ok_and(|items| items.iter().any(mentions_feature)),
         Meta::NameValue(_) | Meta::Path(_) => false,
+    }
+}
+
+/// Run the per-file AST rules beyond layer isolation: `[SAFE-01]`, `[NUM-04]`, `[WIRE-03]`, `[NAM-03]`.
+pub(super) fn check_ast_rules(path: &Path, file: &syn::File) -> Result<(), Error> {
+    check_recursion(path, file)?;
+    check_ingress(path, file)?;
+    check_peer_authority(path, file)?;
+    super::source::check_type_naming(path, file)
+}
+
+// ---------------------------------------------------------------------------
+// Zero recursion (`[SAFE-01]`).
+//
+// The gate builds a per-file call graph from syntactic calls only: bare
+// `f(...)`, `self.m(...)` inside an impl, and `Type::m(...)` paths. A cycle in
+// that graph is direct or mutual recursion. Uncovered by construction
+// ([LINT-05]): calls through function pointers, trait objects, generic bounds,
+// macros, and cross-file or cross-crate cycles, because each needs resolution.
+// `xtask` is isolated build tooling ([ARCH-06]) and `test-support` is a
+// dev-only harness, so neither is production code under this rule; `tests/`
+// trees and `#[cfg(test)]` modules are test code.
+// ---------------------------------------------------------------------------
+
+/// Product source governed by `[SAFE-01]`: not tests, `xtask` tooling or the dev harness.
+fn product_source(path: &Path) -> bool {
+    !test_source(path)
+        && !path
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some("xtask" | "test-support")))
+}
+
+pub(super) fn check_recursion(path: &Path, file: &syn::File) -> Result<(), Error> {
+    if !product_source(path) {
+        return Ok(());
+    }
+    let mut graph = CallGraph {
+        path,
+        owners: Vec::new(),
+        self_types: Vec::new(),
+        current: Vec::new(),
+        test_modules: 0,
+        defined: BTreeMap::new(),
+        edges: BTreeMap::new(),
+    };
+    graph.visit_file(file);
+    graph.cycle()
+}
+
+struct CallGraph<'a> {
+    path: &'a Path,
+    /// Enclosing `impl`/`trait` names, innermost last.
+    owners: Vec<String>,
+    /// Enclosing impl self types, used to resolve `Self::method` paths.
+    self_types: Vec<String>,
+    /// Enclosing function names, innermost last.
+    current: Vec<String>,
+    test_modules: usize,
+    defined: BTreeMap<String, usize>,
+    edges: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl CallGraph<'_> {
+    fn qualify(&self, name: &str) -> String {
+        self.owners
+            .last()
+            .map_or_else(|| name.to_owned(), |owner| format!("{owner}::{name}"))
+    }
+
+    fn enter(&mut self, ident: &syn::Ident) {
+        let name = self.qualify(&ident.to_string());
+        if self.test_modules == 0 {
+            self.defined
+                .entry(name.clone())
+                .or_insert_with(|| ident.span().start().line);
+        }
+        self.current.push(name);
+    }
+
+    fn record(&mut self, target: String) {
+        if self.test_modules > 0 {
+            return;
+        }
+        if let Some(current) = self.current.last() {
+            self.edges
+                .entry(current.clone())
+                .or_default()
+                .insert(target);
+        }
+    }
+
+    fn called_path(&mut self, path: &syn::Path) {
+        let names: Vec<String> = path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        match names.as_slice() {
+            [only] => self.record(only.clone()),
+            [.., owner, method] => {
+                let owner = if owner == "Self" {
+                    self.self_types
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| owner.clone())
+                } else {
+                    owner.clone()
+                };
+                self.record(format!("{owner}::{method}"));
+            }
+            [] => {}
+        }
+    }
+
+    /// Kahn's algorithm: any node left after peeling acyclic roots is in a cycle.
+    fn cycle(&self) -> Result<(), Error> {
+        let mut indegree: BTreeMap<&str, usize> = self
+            .defined
+            .keys()
+            .map(String::as_str)
+            .map(|name| (name, 0))
+            .collect();
+        for (from, targets) in &self.edges {
+            if !self.defined.contains_key(from) {
+                continue;
+            }
+            for target in targets {
+                if let Some(count) = indegree.get_mut(target.as_str()) {
+                    *count = count.saturating_add(1);
+                }
+            }
+        }
+        let mut ready: Vec<&str> = indegree
+            .iter()
+            .filter(|(_, count)| **count == 0)
+            .map(|(name, _)| *name)
+            .collect();
+        let mut removed = 0_usize;
+        while let Some(name) = ready.pop() {
+            removed = removed.saturating_add(1);
+            if let Some(targets) = self.edges.get(name) {
+                for target in targets {
+                    if let Some(count) = indegree.get_mut(target.as_str()) {
+                        *count = count.saturating_sub(1);
+                        if *count == 0 {
+                            ready.push(target.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        if removed == self.defined.len() {
+            return Ok(());
+        }
+        if let Some((name, line)) = self
+            .defined
+            .iter()
+            .find(|(name, _)| indegree.get(name.as_str()).is_some_and(|count| *count > 0))
+        {
+            return Err(Error::gate(
+                "SAFE-01",
+                format!(
+                    "{}:{line} recursive call cycle through `{name}`",
+                    self.path.display()
+                ),
+                "replace recursion with an iterative loop and a fixed-capacity explicit stack",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn type_owner(ty: &syn::Type) -> Option<String> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    path.path
+        .segments
+        .last()
+        .map(|segment| segment.ident.to_string())
+}
+
+impl<'ast> Visit<'ast> for CallGraph<'_> {
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if !node.attrs.iter().any(super::source::enables_test) {
+            visit::visit_item_mod(self, node);
+            return;
+        }
+        self.test_modules = self.test_modules.saturating_add(1);
+        visit::visit_item_mod(self, node);
+        self.test_modules = self.test_modules.saturating_sub(1);
+    }
+
+    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        let self_owner = type_owner(&node.self_ty);
+        // A trait impl forwards to inherent methods of the same name, so its methods are
+        // qualified by the trait and never share an identity with the inherent method.
+        let owner = match (&node.trait_, &self_owner) {
+            (Some((path, _)), Some(self_owner)) => path
+                .segments
+                .last()
+                .map(|segment| format!("{self_owner} as {}", segment.ident)),
+            _ => self_owner.clone(),
+        };
+        let has_owner = owner.is_some();
+        let has_self = self_owner.is_some();
+        if let Some(owner) = owner {
+            self.owners.push(owner);
+        }
+        if let Some(self_owner) = self_owner {
+            self.self_types.push(self_owner);
+        }
+        visit::visit_item_impl(self, node);
+        if has_owner {
+            self.owners.pop();
+        }
+        if has_self {
+            self.self_types.pop();
+        }
+    }
+
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        self.owners.push(node.ident.to_string());
+        visit::visit_item_trait(self, node);
+        self.owners.pop();
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        self.enter(&node.sig.ident);
+        visit::visit_item_fn(self, node);
+        self.current.pop();
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        self.enter(&node.sig.ident);
+        visit::visit_impl_item_fn(self, node);
+        self.current.pop();
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        self.enter(&node.sig.ident);
+        visit::visit_trait_item_fn(self, node);
+        self.current.pop();
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
+        if let Expr::Path(callee) = node.func.as_ref() {
+            self.called_path(&callee.path);
+        }
+        visit::visit_expr_call(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
+        if let Expr::Path(receiver) = node.receiver.as_ref()
+            && receiver.path.is_ident("self")
+            && let Some(owner) = self.owners.last()
+        {
+            self.record(format!("{owner}::{}", node.method));
+        }
+        visit::visit_expr_method_call(self, node);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ingress freshness and slew plausibility (`[NUM-04]`).
+//
+// A function is treated as a numeric ingress when a parameter names a sample,
+// telemetry, tick, quote, price, reading or measurement and its body advances a
+// state machine (`step`/`transition`). Such a function must mention freshness
+// (or staleness) and slew (or plausibility) checks. This is a name-level
+// detector: type resolution is absent, so a feed that validates in a helper or
+// names its bounds differently is a false positive, and a check that only logs
+// is a false negative. Review owns semantic sufficiency ([LINT-05]). The
+// reference contains no ingress feed, so this check passes vacuously today;
+// its needles prove it still fires.
+// ---------------------------------------------------------------------------
+
+/// Lowercase fragments marking an external numeric feed in a parameter.
+const INGRESS_WORDS: &[&str] = &[
+    "sample",
+    "telemetry",
+    "tick",
+    "quote",
+    "price",
+    "reading",
+    "measurement",
+];
+
+pub(super) fn check_ingress(path: &Path, file: &syn::File) -> Result<(), Error> {
+    if !product_source(path) {
+        return Ok(());
+    }
+    let mut ingress = Ingress {
+        path,
+        test_modules: 0,
+        error: None,
+    };
+    ingress.visit_file(file);
+    ingress.error.map_or(Ok(()), Err)
+}
+
+struct Ingress<'a> {
+    path: &'a Path,
+    test_modules: usize,
+    error: Option<Error>,
+}
+
+impl Ingress<'_> {
+    fn inspect(&mut self, ident: &syn::Ident, sig: &syn::Signature, block: &syn::Block) {
+        if self.error.is_some() || self.test_modules > 0 || !ingress_parameters(sig) {
+            return;
+        }
+        let mut scan = IdentScan::default();
+        scan.visit_block(block);
+        if !scan.calls_state_machine()
+            || (scan.mentions(&["fresh", "stale"]) && scan.mentions(&["slew", "plausib"]))
+        {
+            return;
+        }
+        self.error = Some(Error::gate(
+            "NUM-04",
+            format!(
+                "{}:{} ingress advances a state machine without freshness and slew-rate validation",
+                self.path.display(),
+                ident.span().start().line
+            ),
+            "reject stale samples (`now_mono - sample_mono <= staleness_ms_max`) and implausible deltas (`|delta| / dt <= slew_rate_max`) before `step`",
+        ));
+    }
+}
+
+/// Whether a signature looks like an external numeric feed.
+fn ingress_parameters(sig: &syn::Signature) -> bool {
+    sig.inputs.iter().any(|argument| {
+        let syn::FnArg::Typed(typed) = argument else {
+            return false;
+        };
+        let mut scan = IdentScan::default();
+        scan.visit_type(&typed.ty);
+        scan.visit_pat(&typed.pat);
+        scan.mentions(INGRESS_WORDS)
+    })
+}
+
+#[derive(Default)]
+struct IdentScan {
+    names: Vec<String>,
+}
+
+impl IdentScan {
+    fn mentions(&self, words: &[&str]) -> bool {
+        self.names.iter().any(|name| {
+            let name = name.to_lowercase();
+            words.iter().any(|word| name.contains(word))
+        })
+    }
+
+    fn calls_state_machine(&self) -> bool {
+        self.names
+            .iter()
+            .any(|name| name == "step" || name == "transition")
+    }
+}
+
+impl<'ast> Visit<'ast> for IdentScan {
+    fn visit_ident(&mut self, node: &'ast proc_macro2::Ident) {
+        self.names.push(node.to_string());
+        visit::visit_ident(self, node);
+    }
+}
+
+impl<'ast> Visit<'ast> for Ingress<'_> {
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if !node.attrs.iter().any(super::source::enables_test) {
+            visit::visit_item_mod(self, node);
+            return;
+        }
+        self.test_modules = self.test_modules.saturating_add(1);
+        visit::visit_item_mod(self, node);
+        self.test_modules = self.test_modules.saturating_sub(1);
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        self.inspect(&node.sig.ident, &node.sig, &node.block);
+        visit::visit_item_fn(self, node);
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        self.inspect(&node.sig.ident, &node.sig, &node.block);
+        visit::visit_impl_item_fn(self, node);
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        if let Some(block) = &node.default {
+            self.inspect(&node.sig.ident, &node.sig, block);
+        }
+        visit::visit_trait_item_fn(self, node);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Authenticated peer authority (`[WIRE-03]`).
+//
+// A payload `actor` field is the anti-pattern the rule names. Whenever
+// production source declares one, the same file must also name authenticated
+// transport identity (`peer`, `mtls`, `certificate`, `credential`); otherwise
+// the file fails. Peer identity presence is necessary, not sufficient: this
+// detector cannot prove the actor field is never consulted, that deadlines are
+// relative `ttl_ms`, or that a `Role x MessageType` table is exhaustive. Those
+// remain review-owned ([LINT-05]). The reference has no actor field, so this
+// check passes vacuously today; its needles prove it still fires.
+// ---------------------------------------------------------------------------
+
+pub(super) fn check_peer_authority(path: &Path, file: &syn::File) -> Result<(), Error> {
+    if !product_source(path) {
+        return Ok(());
+    }
+    let mut authority = PeerAuthority {
+        test_modules: 0,
+        actor: None,
+        peer: false,
+    };
+    authority.visit_file(file);
+    match (&authority.actor, authority.peer) {
+        (Some((line, field)), false) => Err(Error::gate(
+            "WIRE-03",
+            format!(
+                "{}:{line} payload `{field}` field without authenticated peer identity",
+                path.display()
+            ),
+            "derive authority from authenticated transport identity (mTLS, SO_PEERCRED, HSM), never payload actor fields",
+        )),
+        _ => Ok(()),
+    }
+}
+
+struct PeerAuthority {
+    test_modules: usize,
+    actor: Option<(usize, String)>,
+    peer: bool,
+}
+
+impl<'ast> Visit<'ast> for PeerAuthority {
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if !node.attrs.iter().any(super::source::enables_test) {
+            visit::visit_item_mod(self, node);
+            return;
+        }
+        self.test_modules = self.test_modules.saturating_add(1);
+        visit::visit_item_mod(self, node);
+        self.test_modules = self.test_modules.saturating_sub(1);
+    }
+
+    fn visit_field(&mut self, node: &'ast syn::Field) {
+        if self.test_modules == 0
+            && self.actor.is_none()
+            && let Some(ident) = &node.ident
+        {
+            let name = ident.to_string();
+            if name == "actor" || name.ends_with("_actor") {
+                self.actor = Some((ident.span().start().line, name));
+            }
+        }
+        visit::visit_field(self, node);
+    }
+
+    fn visit_ident(&mut self, node: &'ast proc_macro2::Ident) {
+        let name = node.to_string().to_lowercase();
+        if ["peer", "mtls", "certificate", "credential"]
+            .iter()
+            .any(|word| name.contains(word))
+        {
+            self.peer = true;
+        }
+        visit::visit_ident(self, node);
     }
 }
 

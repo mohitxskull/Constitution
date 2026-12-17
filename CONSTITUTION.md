@@ -1,6 +1,6 @@
 # Critical-Systems Rust Codebase Constitution
 
-> **Status:** NORMATIVE · **Version:** 4.0 · **Governance:** repository owners (multi-party)
+> **Status:** NORMATIVE · **Version:** 4.1 · **Governance:** repository owners (multi-party)
 >
 > The high-assurance architecture, safety, compile-speed, extensibility, and code-quality law for
 > mission-critical Rust codebases. Priority order is absolute:
@@ -65,6 +65,26 @@
   independent QA sign-off) atop this foundation.
 
 ### 0.2 Normative force and override taxonomy
+
+#### Enforcement tag legend
+
+Every rule's backticked tag group names its enforcement owners. The tags mean exactly:
+
+| Tag | Executor | Evidence | Failure |
+| :--- | :--- | :--- | :--- |
+| `[rustc]` | Pinned stable compiler with `[workspace.lints.rust]` ([LINT-01]) | Compiler error or deny-level diagnostic on governed source, reproduced by a workspace build | Construct compiles, or the diagnostic is only warn/allow |
+| `[clippy]` | Clippy with the [LINT-01] `Cargo.toml` and `clippy.toml` configuration under `-D warnings` | Clippy diagnostic for the configured lint, with a passing control where the rule requires one | Lint not enabled or suppressed without constitutional authority, or the violation passes |
+| `[rustdoc]` | rustdoc via `cargo doc --workspace --no-deps --document-private-items` and `cargo test --doc` under `[workspace.lints.rustdoc]` | Rendered specification with resolving intra-doc links, or an executed doctest | Broken or private intra-doc link, undocumented item, or failing doctest |
+| `[deny]` | `cargo deny` over the locked graph under `deny.toml` ([DEP-02], [DEP-03]) | Clean `bans`, `advisories`, `licenses` and `sources` run over the committed policy | Banned crate, license, source or advisory admitted, or the policy is missing |
+| `[arch-gate]` | Self-tested `xtask arch-gate` ([LINT-03]) | Executable detector with a live-needle test that rejects a synthetic violation and accepts legitimate neighbours, reporting `[RULE-ID] path:line` | No detector or live needle, or a real violation the gate does not report |
+| `[test]` | Executed suites and registered lanes (`nextest`, DST, `proptest`, `kani`, fuzzing, `trybuild`, crash matrix) | Named deterministic test that fails when the guarded behaviour is removed and passes when it is present | Missing, tautological, mock-count, sleeping, flaky or always-passing test |
+| `[review]` | Independent reviewer ([CHAR-07]), never the author | Recorded §22 certification citing `[RULE-ID] path:line`, the failure mode considered and the decision | No recorded sign-off, author self-approval, or a claim contradicted by code or gate output |
+
+Tags on one rule are a union: every listed owner must be satisfied, and one owner's evidence
+never substitutes for another's. `[review]` is the residual owner for the semantic remainder a
+machine cannot decide. A `[review]`-only rule is certified by §22 sign-off and is **never**
+reported as demonstrated. `declared` in the [GOV-07] ledger is not proof: it records an open
+promise and never counts as its discharge.
 
 - **[CHAR-03] `[arch-gate]` Pinned constitution version:** Every adopting repository copies
   `CONSTITUTION.md` to repo root and records its pinned version in `xtask` so audits know the
@@ -1450,7 +1470,10 @@ disallowed-methods = [
   `review-only`. The ledger is a burn-down list: `declared` is never reported as proof.
   `arch-gate` fails on a rule without a recognised owner tag, a duplicate rule ID, a stale
   evidence entry, or a demonstrated entry whose proof path does not exist. Unknown rules are
-  never silently ignored.
+  never silently ignored. Every rule tagged `[arch-gate]` or `[test]` must name an existing
+  detector or registered lane in the conformance ledger. A promised mechanism that does not
+  exist is drift: implement it, or retag the rule `[review]`, in the same amendment - never
+  leave the promise silently standing.
 
 ---
 

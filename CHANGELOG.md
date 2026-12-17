@@ -10,6 +10,11 @@ All notable revisions to `CONSTITUTION.md` and the `reference/` workspace.
 - Added OpenSSH-based `release-sign`/`release-verify` for the release manifest; the private key and §22 approval remain external.
 - Added `cargo careful` and AddressSanitizer steps to the nightly lane, scoped to `L0`/`L2b` and skipping the stable-pinned trybuild diagnostics.
 
+## v4.1
+- **Minor amendment:** §0.2 gains a normative enforcement-tag legend that defines, for `[rustc]`, `[clippy]`, `[rustdoc]`, `[deny]`, `[arch-gate]`, `[test]` and `[review]`, the executor, the evidence that counts and what failure looks like; tags on one rule are a union, `[review]` owns the semantic remainder a machine cannot decide, a `[review]`-only rule is certified by §22 sign-off and never reported as demonstrated, and `declared` in the `[GOV-07]` ledger is not proof.
+- `[GOV-07]` now rejects empty promises: every rule tagged `[arch-gate]` or `[test]` must name an existing detector or registered lane, and a promised mechanism that does not exist is drift to implement or retag `[review]` in the same amendment.
+- Clarifies existing requirements: no rule is removed or relaxed, and no architecture or artifact changes for conforming repositories.
+
 ## v4.0
 - **Major scope amendment:** conformance is certified only for new systems - trees whose architecture, code and evidence are authored under this document from inception. In-place retrofit of a pre-existing tree is non-conforming and can never be certified, however much of it is later rewritten.
 - Removed the existing-system path entirely: Stage 0 is now **Envelope & Contract** with no in-service baseline; `[CHAR-09]` keeps independent derivation from domain requirements and isolated validation; `[CHAR-12]` is a clean-build sequence from an empty repository; and `[CHAR-07]` no longer carries a migration-convergence protocol. `[GOV-05]` cutover/recovery rehearsal is removed and §22 no longer references it. Predecessor parity, cutover, rollback and recovery are operator concerns outside this document.

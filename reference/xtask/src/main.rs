@@ -1,4 +1,4 @@
-//! Workspace gate runner enforcing `CONSTITUTION.md` v4.0.
+//! Workspace gate runner enforcing `CONSTITUTION.md` v4.1.
 
 mod assurance;
 mod conformance;
@@ -19,7 +19,7 @@ use cargo_metadata::{Metadata, MetadataCommand};
 use crate::error::{Error, ErrorKind};
 
 /// Pinned `CONSTITUTION.md` version enforced by this gate (`[CHAR-03]`).
-pub const CONSTITUTION_VERSION: &str = "4.0";
+pub const CONSTITUTION_VERSION: &str = "4.1";
 
 /// Diagnostics dropped because the terminal sink was already closed (passive telemetry).
 static DROPPED_DIAGNOSTICS: AtomicU64 = AtomicU64::new(0);

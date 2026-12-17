@@ -11,6 +11,7 @@ use super::{
 mod build;
 mod constants;
 mod manifest;
+mod rules;
 mod traceability;
 
 #[test]
@@ -50,7 +51,7 @@ fn needle_constitution_version_mismatch_rejected() {
         "> **Status:** NORMATIVE · **Version:** 9.9 ·\n",
     )
     .expect("write constitution");
-    let err = check_constitution_version(&dir, "4.0").expect_err("version drift must fail");
+    let err = check_constitution_version(&dir, "4.1").expect_err("version drift must fail");
     assert_eq!(err.rule_id(), "CHAR-03");
     fs::remove_dir_all(&dir).expect("cleanup");
 }

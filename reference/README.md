@@ -1,6 +1,6 @@
 # Critical-Systems Rust Reference Workspace
 
-[CONSTITUTION.md](./CONSTITUTION.md) v4.0 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri on `L0`/`L2b` and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
+[CONSTITUTION.md](./CONSTITUTION.md) v4.1 defines the critical-systems Rust standard. This workspace demonstrates selected controls. Its local `ci` runs `verify`, Dylint domain checks, Miri on `L0`/`L2b` and a release build. Full §14.2 CI and Stage 3 assurance remain unimplemented here.
 
 The demonstration trusts the local composition root to supply the initial lease and sample monotonic time. Storage defaults to memory. There is no external watchdog or authenticated renewal.
 

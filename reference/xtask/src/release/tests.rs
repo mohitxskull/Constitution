@@ -17,7 +17,7 @@ const BINARY: &str = "target/reproducible-a/release/demo-ctl";
 fn sample() -> Value {
     json!({
         "schema_version": 1,
-        "constitution_version": "4.0",
+        "constitution_version": "4.1",
         "profile": "release",
         "commit": "0123456789abcdef0123456789abcdef01234567",
         "host_triple": "x86_64-unknown-linux-gnu",

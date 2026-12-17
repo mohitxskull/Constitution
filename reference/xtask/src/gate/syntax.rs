@@ -49,6 +49,7 @@ pub(super) fn check(path: &Path, content: &str) -> Result<(), Error> {
         )
     })?;
     super::checks::check_layers(path, &file)?;
+    super::checks::check_ast_rules(path, &file)?;
     let mut rules = Rules {
         path,
         domain: in_crate(path, domain_crate),

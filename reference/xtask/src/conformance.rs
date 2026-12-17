@@ -4,8 +4,8 @@
 //! group. The ledger derives evidence status from those owners plus a manually
 //! reviewed demonstration table. Every demonstrated entry must name an existing
 //! workspace-relative file or a lane `xtask` implements; the ledger fails on
-//! unknown owners, duplicate IDs, stale entries, missing proof paths, or
-//! unregistered lanes.
+//! unknown owners, duplicate IDs, stale entries, missing proof paths, unregistered
+//! lanes, or an `[arch-gate]`/`[test]` owner with no entry at all.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,6 +13,9 @@ use std::io::{self, Write as _};
 use std::path::Path;
 
 use crate::error::{Error, ErrorKind};
+
+/// Owners that promise executable evidence: a rule carrying either tag must name a proof.
+const PROMISED_OWNERS: &[&str] = &["arch-gate", "test"];
 
 /// Recognised enforcement-owner tags.
 const OWNERS: &[&str] = &[
@@ -26,33 +29,124 @@ const OWNERS: &[&str] = &[
 ];
 
 /// Manually reviewed rules the reference workspace demonstrates, with the proving file or lane.
+///
+/// Every rule whose tag list carries `[arch-gate]` or `[test]` must appear here. A detector may
+/// serve several rules: the entry names the most specific file or lane that actually enforces
+/// the rule, never a convenient placeholder.
 pub(crate) const DEMONSTRATED: &[(&str, &str)] = &[
     ("ARCH-01", "xtask/src/gate/manifest.rs"),
+    ("ARCH-02", "xtask/src/gate/manifest.rs"),
+    ("ARCH-04", "xtask/src/gate/manifest.rs"),
+    ("ARCH-05", "xtask/src/gate/manifest.rs"),
+    ("ARCH-06", "xtask/src/gate/root.rs"),
+    ("ARCH-07", "xtask/src/gate/manifest.rs"),
+    ("ARCH-08", "xtask/src/gate/manifest.rs"),
+    ("ARCH-09", "xtask/src/gate/checks.rs"),
+    ("ARCH-10", "xtask/src/gate/manifest.rs"),
+    ("AUTH-01", "crates/core/tests/it.rs"),
+    ("AUTH-02", "crates/engine-control/tests/it.rs"),
+    ("AUTH-03", "crates/engine-control/tests/it.rs"),
+    ("AUTH-04", "bins/ctl/tests/it/ctl.rs"),
+    ("AUTH-05", "bins/ctl/src/startup.rs"),
+    ("BLD-01", "xtask/src/gate/manifest.rs"),
+    ("BLD-02", "xtask/src/gate/checks.rs"),
     ("BLD-05", "cargo xtask reproducible"),
     ("BLD-06", "xtask/src/native.rs"),
     ("BUD-01", "xtask/src/gate/budget.rs"),
     ("CHAR-03", "xtask/src/gate/root.rs"),
+    ("CHAR-04", "xtask/src/gate/source.rs"),
+    ("CHAR-05", "xtask/src/gate/syntax.rs"),
+    ("CHAR-09", "bins/ctl/src/startup.rs"),
+    ("CHAR-10", "xtask/src/gate/traceability.rs"),
+    ("CHAR-12", "cargo xtask new"),
+    ("CLI-01", "bins/ctl/tests/it/ctl.rs"),
+    ("CLI-02", "bins/ctl/tests/it/ctl.rs"),
+    ("CLI-03", "bins/ctl/tests/it/ctl.rs"),
+    ("CLI-04", "bins/ctl/tests/it/ctl.rs"),
+    ("CLI-05", "bins/ctl/tests/it/ctl.rs"),
     ("DEP-04", "xtask/src/gate/compile_time.rs"),
+    ("DOC-01", "cargo xtask verify"),
     ("DOC-03", "xtask/src/gate/traceability.rs"),
+    ("DX-01", "cargo xtask quick"),
+    ("ERR-01", "crates/core/src/error.rs"),
+    ("ERR-03", "xtask/src/gate/syntax.rs"),
+    ("EXT-02", "cargo xtask public-api"),
+    ("EXT-03", "bins/migrate/tests/it/migrate.rs"),
+    ("FSM-01", "crates/core/tests/it.rs"),
+    ("FSM-02", "crates/engine-control/tests/it.rs"),
+    ("FSM-03", "crates/adapter-sqlite/src/driver/tests.rs"),
+    ("FSM-04", "crates/engine-control/tests/it.rs"),
+    ("FSM-05", "bins/replay/tests/it.rs"),
     ("GOV-04", "cargo xtask release-manifest"),
     ("GOV-06", "xtask/src/gate/root.rs"),
+    ("GOV-07", "xtask/src/conformance.rs"),
+    ("LINT-02", "xtask/src/gate/syntax.rs"),
+    ("LINT-03", "xtask/src/gate.rs"),
+    ("LINT-04", "cargo xtask verify"),
+    ("LINT-05", "cargo xtask semantic"),
     ("MEM-01", "crates/engine-control/tests/it.rs"),
     ("MEM-02", "crates/core/src/arena.rs"),
+    ("MEM-04", "xtask/src/gate/syntax.rs"),
+    ("MEM-05", "crates/engine-control/tests/it.rs"),
+    ("MEM-06", "xtask/src/gate/checks.rs"),
+    ("MEM-07", "xtask/src/gate/syntax.rs"),
     ("MEM-09", "crates/ports/src/outbox.rs"),
     ("MEM-10", "crates/test-support/src/telemetry/tests.rs"),
     ("MEM-11", "crates/adapter-sqlite/src/driver/tests.rs"),
+    ("MEM-12", "xtask/src/gate/source.rs"),
     ("MOD-01", "xtask/src/gate/source.rs"),
+    ("MOD-02", "xtask/src/gate/budget.rs"),
+    ("MOD-03", "xtask/src/gate/source.rs"),
+    ("MOD-04", "xtask/src/gate/source.rs"),
+    ("MOD-06", "xtask/src/gate/syntax.rs"),
     ("MOD-07", "xtask/src/gate/fixtures.rs"),
     ("MOD-08", "xtask/src/gate/artifacts.rs"),
     ("NAM-01", "xtask/src/gate/source.rs"),
+    ("NAM-03", "xtask/src/gate/source.rs"),
     ("NUM-01", "cargo xtask semantic"),
+    ("NUM-03", "crates/core/src/unit.rs"),
+    ("NUM-04", "xtask/src/gate/checks.rs"),
+    ("NUM-05", "crates/core/src/time.rs"),
+    ("NUM-06", "xtask/src/gate/checks.rs"),
     ("NUM-07", "crates/core/tests/it/clock_domains.rs"),
+    ("NUM-08", "xtask/src/gate/checks.rs"),
+    ("PERF-01", "cargo xtask nightly"),
+    ("SAFE-01", "xtask/src/gate/checks.rs"),
+    ("SAFE-04", "xtask/src/gate/syntax.rs"),
+    ("SAFE-13", "xtask/src/gate/checks.rs"),
+    ("SEC-01", "bins/ctl/tests/it/ctl.rs"),
+    ("SEC-03", "crates/adapter-memory/src/secret.rs"),
+    ("SEC-04", "xtask/src/gate/syntax.rs"),
+    ("SEC-05", "bins/migrate/tests/it/migrate.rs"),
     ("SEC-06", "crates/test-support/src/telemetry/tests.rs"),
     ("SEC-07", "crates/test-support/src/metric/tests.rs"),
+    ("SEC-08", "bins/ctl/src/startup.rs"),
+    ("STOR-01", "crates/adapter-sqlite/src/driver/tests.rs"),
+    (
+        "STOR-02",
+        "crates/adapter-sqlite/src/flight/tests/schema.rs",
+    ),
+    (
+        "STOR-03",
+        "crates/adapter-sqlite/src/flight/tests/session.rs",
+    ),
+    ("STOR-04", "crates/adapter-sqlite/src/flight/tests/init.rs"),
     ("STOR-05", "bins/migrate/tests/it/migrate.rs"),
     ("STOR-06", "crates/adapter-sqlite/src/driver/tests.rs"),
     ("STOR-07", "crates/adapter-sqlite/src/schema.rs"),
+    ("VER-01", "xtask/src/gate/source.rs"),
+    ("VER-02", "xtask/src/gate/traceability.rs"),
+    ("VER-03", "crates/test-support/src/simulation.rs"),
     ("VER-04", "crates/engine-control/tests/it/model.rs"),
+    ("VER-05", "cargo xtask fuzz"),
+    ("WIRE-01", "crates/adapter-memory/src/codec.rs"),
+    ("WIRE-02", "crates/adapter-memory/src/codec.rs"),
+    ("WIRE-03", "xtask/src/gate/checks.rs"),
+    ("WIRE-04", "crates/adapter-sqlite/src/flight/tests/audit.rs"),
+    (
+        "WIRE-05",
+        "crates/adapter-sqlite/src/flight/tests/witness.rs",
+    ),
 ];
 
 /// Lanes `xtask` actually implements, accepted verbatim as demonstrated evidence.
@@ -115,7 +209,8 @@ pub(crate) struct Entry {
 ///
 /// Returns a `[GOV-07]` diagnostic for a rule without a recognised owner tag, an
 /// unknown owner tag, a duplicate rule ID, a stale demonstrated-evidence entry,
-/// a missing proof path, or an unregistered lane.
+/// a missing proof path, an unregistered lane, or an `[arch-gate]`/`[test]`
+/// owner whose promise names no detector.
 pub fn check(root: &Path) -> Result<(), Error> {
     validate(root, DEMONSTRATED).map(|_ledger| ())
 }
@@ -147,7 +242,8 @@ pub fn run(root: &Path) -> Result<(), Error> {
 /// # Errors
 ///
 /// Returns a `[GOV-07]` diagnostic for a malformed rule line, a stale evidence
-/// entry, a missing proof path, or an unregistered lane.
+/// entry, a missing proof path, an unregistered lane, or an `[arch-gate]`/`[test]`
+/// owner left without an entry.
 pub(crate) fn validate(
     root: &Path,
     demonstrated: &[(&str, &str)],
@@ -155,6 +251,7 @@ pub(crate) fn validate(
     let content = read_constitution(root)?;
     let rules = parse(&content)?;
     check_demonstrated(root, &rules, demonstrated)?;
+    check_promises(&rules, demonstrated)?;
     Ok(ledger(rules, demonstrated))
 }
 
@@ -234,6 +331,43 @@ fn check_demonstrated(
         check_proof(root, id, proof)?;
     }
     Ok(())
+}
+
+/// Every `[arch-gate]`/`[test]` owner must name an existing detector or registered lane.
+///
+/// A promised owner without an entry is drift: the mechanism does not exist, so the promise is
+/// reported by rule ID instead of being silently downgraded to `declared`.
+fn check_promises(
+    rules: &BTreeMap<String, Vec<&'static str>>,
+    demonstrated: &[(&str, &str)],
+) -> Result<(), Error> {
+    let missing: Vec<&str> = rules
+        .iter()
+        .filter(|(_, owners)| owners.iter().any(|owner| PROMISED_OWNERS.contains(owner)))
+        .filter(|(id, _)| {
+            !demonstrated
+                .iter()
+                .any(|(proof_id, _)| *proof_id == id.as_str())
+        })
+        .map(|(id, _)| id.as_str())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let promised = missing
+        .iter()
+        .map(|id| format!("[{id}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(Error::gate(
+        "GOV-07",
+        format!(
+            "rules {promised} promise [arch-gate]/[test] enforcement but name no detector or \
+             registered lane"
+        ),
+        "add a DEMONSTRATED entry naming an existing detector file or registered lane, or retag \
+         the rule [review]",
+    ))
 }
 
 /// A proof is a registered lane command or an existing regular file under `root`.
@@ -468,12 +602,42 @@ mod tests {
     }
 
     #[test]
-    fn arch_gate_only_rule_is_declared() {
-        let ledger = ledger_for("arch_gate", "- **[ABC-01] `[arch-gate]` gated\n", &[])
-            .expect("valid constitution");
-        assert_eq!(
-            ledger.get("ABC-01").map(|entry| entry.evidence),
-            Some(Evidence::Declared)
+    fn needle_missing_promise_rejected() {
+        let err = ledger_for(
+            "missing_promise",
+            "- **[ABC-01] `[arch-gate]` gated\n\
+             - **[ABC-02] `[test]` tested\n\
+             - **[ABC-03] `[review]` reviewed\n",
+            &[],
+        )
+        .expect_err("promised owners need a ledger entry");
+        let message = err.to_string();
+        assert!(message.contains("[ABC-01]"), "{message}");
+        assert!(message.contains("[ABC-02]"), "{message}");
+        assert!(!message.contains("[ABC-03]"), "{message}");
+    }
+
+    #[test]
+    fn needle_shared_detector_accepted() {
+        let dir = fixture(
+            "shared_detector",
+            "- **[ABC-01] `[arch-gate]` first\n- **[ABC-02] `[test]` second\n",
+        );
+        fs::create_dir_all(dir.join("proof")).expect("create proof directory");
+        fs::write(dir.join("proof/detector.rs"), "// shared detector\n").expect("write detector");
+        let ledger = validate(
+            &dir,
+            &[
+                ("ABC-01", "proof/detector.rs"),
+                ("ABC-02", "proof/detector.rs"),
+            ],
+        )
+        .expect("one detector may prove several rules");
+        fs::remove_dir_all(&dir).expect("remove fixture directory");
+        assert!(
+            ledger
+                .values()
+                .all(|entry| entry.evidence == Evidence::Demonstrated)
         );
     }
 
@@ -482,22 +646,24 @@ mod tests {
         let body = "- **[ABC-01] `[rustc][arch-gate]` declared\n\
                     - **[ABC-02] `[review]` reviewed\n\
                     - **[ABC-03] `[arch-gate][review]` demonstrated by path\n\
-                    - **[ABC-04] `[test]` demonstrated by lane\n";
+                    - **[ABC-04] `[test]` demonstrated by lane\n\
+                    - **[ABC-05] `[rustc]` declared without a promise\n";
         let dir = fixture("valid", body);
         fs::create_dir_all(dir.join("proof")).expect("create proof directory");
         fs::write(dir.join("proof/evidence.rs"), "// proof\n").expect("write proof file");
         let ledger = validate(
             &dir,
             &[
+                ("ABC-01", "proof/evidence.rs"),
                 ("ABC-03", "proof/evidence.rs"),
                 ("ABC-04", "cargo xtask conformance"),
             ],
         )
         .expect("valid constitution");
         fs::remove_dir_all(&dir).expect("remove fixture directory");
-        let declared = ledger.get("ABC-01").expect("ABC-01 entry");
-        assert_eq!(declared.owners, ["rustc", "arch-gate"]);
-        assert_eq!(declared.evidence, Evidence::Declared);
+        let promised = ledger.get("ABC-01").expect("ABC-01 entry");
+        assert_eq!(promised.owners, ["rustc", "arch-gate"]);
+        assert_eq!(promised.evidence, Evidence::Demonstrated);
         assert_eq!(
             ledger.get("ABC-02").map(|entry| entry.evidence),
             Some(Evidence::ReviewOnly)
@@ -509,6 +675,10 @@ mod tests {
         assert_eq!(
             ledger.get("ABC-04").map(|entry| entry.evidence),
             Some(Evidence::Demonstrated)
+        );
+        assert_eq!(
+            ledger.get("ABC-05").map(|entry| entry.evidence),
+            Some(Evidence::Declared)
         );
     }
 }
